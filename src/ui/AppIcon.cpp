@@ -2,6 +2,8 @@
 
 #include "ui/Theme.h"
 
+#include <QBuffer>
+#include <QDataStream>
 #include <QFont>
 #include <QFontMetricsF>
 #include <QPainter>
@@ -68,4 +70,32 @@ QIcon AppIcon::icon() {
         icon.addPixmap(QPixmap::fromImage(image(size)));
     }
     return icon;
+}
+
+QByteArray AppIcon::icoData(const QList<int>& sizes) {
+    QList<QByteArray> pngs;
+    for (const int size : sizes) {
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        image(size).save(&buffer, "PNG");
+        pngs.append(png);
+    }
+    // ICONDIR (6 bytes), one ICONDIRENTRY (16 bytes) per image, then the images; all little-endian.
+    QByteArray ico;
+    QDataStream out(&ico, QIODevice::WriteOnly);
+    out.setByteOrder(QDataStream::LittleEndian);
+    out << quint16(0) << quint16(1) << quint16(sizes.size());
+    quint32 offset = 6 + 16 * static_cast<quint32>(sizes.size());
+    for (qsizetype i = 0; i < sizes.size(); ++i) {
+        const int size = sizes.at(i);
+        const quint8 side = size >= 256 ? 0 : static_cast<quint8>(size); // 0 means 256
+        out << side << side << quint8(0) << quint8(0) << quint16(1) << quint16(32)
+            << quint32(pngs.at(i).size()) << offset;
+        offset += static_cast<quint32>(pngs.at(i).size());
+    }
+    for (const QByteArray& png : std::as_const(pngs)) {
+        out.writeRawData(png.constData(), static_cast<int>(png.size()));
+    }
+    return ico;
 }

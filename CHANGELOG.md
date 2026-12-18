@@ -2,7 +2,13 @@
 
 All notable changes to SillyNotes. Format: [Keep a Changelog](https://keepachangelog.com), newest first.
 
-## 2026-12-19 – feat: Pinned, About, interface and note zoom, simpler menus, license (ADR 0009, 0010)
+## 2026-12-19 – fix: embed the SillyNotes icon in the .exe
+
+### Fixed
+
+- SillyNotes.exe shows the SillyNotes icon in Explorer and on the taskbar (it showed the generic program icon).
+
+## 2026-12-19 – 92f7b89 feat: Pinned, About, interface and note zoom, simpler menus, license (ADR 0009, 0010)
 
 ### Added
 

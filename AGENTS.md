@@ -50,6 +50,9 @@ above (bash hangs in the agent's shell).
   running exe to `SillyNotes.old.exe` (a running exe can be renamed), then build.
 - `sillynotes-icon-export <out.png|out.ico> [size]` writes the icon (drawn in code by `AppIcon`). Run it **without**
   `QT_QPA_PLATFORM=offscreen`: the offscreen platform has no fonts (the "silly" lettering came out as boxes).
+  `assets/sillynotes.ico` (committed, sizes 16–256 as PNGs, `AppIcon::icoData`) is embedded in the exe by
+  `src/app/sillynotes.rc`: regenerate it with `sillynotes-icon-export assets/sillynotes.ico` after changing
+  `AppIcon`, then rebuild. If Explorer still shows an old icon, its cache is stale: `ie4uinit.exe -show`.
 - Screenshots without disturbing the owner: start the app on a scratch `--data-dir`, capture its window with
   `PrintWindow` (after `SetProcessDPIAware()`), close it. Seed sample notes with a small Python `sqlite3` script.
 
