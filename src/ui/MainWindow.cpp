@@ -7,10 +7,12 @@
 #include "core/NoteStore.h"
 #include "core/NoteText.h"
 #include "core/PdfExporter.h"
+#include "ui/AboutDialog.h"
 #include "ui/AppIcon.h"
 #include "ui/EditorFormatting.h"
 #include "ui/Icons.h"
-#include "ui/KeepShare.h"
+#include "ui/InterfaceZoom.h"
+#include "ui/ShortcutsDialog.h"
 #include "ui/NoteEditor.h"
 #include "ui/ResourceOverlay.h"
 #include "ui/Theme.h"
@@ -49,10 +51,11 @@ namespace {
 constexpr int kStatusMessageMs = 6000;
 constexpr int kSidebarWidth = 250;
 constexpr int kToolIconSize = 18;
-constexpr int kNewWindowOffset = 32;
 constexpr auto kGeometryKey = "window/geometry";
 constexpr auto kSplitterKey = "window/splitter";
 constexpr auto kResourceMonitorKey = "options/resourceMonitor";
+constexpr auto kNoteZoomKey = "view/noteZoom";
+constexpr auto kInterfaceSizeKey = "view/interfaceSize";
 constexpr auto kConflictSuffix = " (conflict copy)";
 const QColor kSidebarBackground(0xF7, 0xF7, 0xF8);
 
@@ -108,6 +111,25 @@ MainWindow::MainWindow(NoteStore& store, AttachmentStore& attachments, MainWindo
         m_resourceMonitor->setChecked(shown);
         setResourceMonitorShown(shown);
     }
+    // Zoom: the note's view zoom is remembered; the interface size is applied by InterfaceZoom (main) and followed here.
+    m_editor->setZoom(stored->value(QString::fromLatin1(kNoteZoomKey), 1.0).toDouble());
+    connect(m_editor, &NoteEditor::zoomChanged, this, [this](double zoom) {
+        settings()->setValue(QString::fromLatin1(kNoteZoomKey), zoom);
+        statusBar()->showMessage(tr("Note zoom %1%").arg(qRound(zoom * 100)), kStatusMessageMs / 2);
+    });
+    if (InterfaceZoom* zoom = m_options.interfaceZoom) {
+        applyInterfaceScale(zoom->factor());
+        connect(zoom, &InterfaceZoom::changed, this, [this](double factor) {
+            settings()->setValue(QString::fromLatin1(kInterfaceSizeKey), factor);
+            applyInterfaceScale(factor);
+            if (auto* splitter = findChild<QSplitter*>()) {
+                const QList<int> sizes = splitter->sizes();
+                const int sidebar = qRound(kSidebarWidth * factor);
+                splitter->setSizes({sidebar, qMax(0, sizes.value(0) + sizes.value(1) - sidebar)});
+            }
+            statusBar()->showMessage(tr("Interface size %1%").arg(qRound(factor * 100)), kStatusMessageMs / 2);
+        });
+    }
     qCInfo(lcUi) << "window opened";
 }
 
@@ -115,6 +137,17 @@ MainWindow::~MainWindow() {
     if (m_overlay && m_overlay->isVisibleTo(this) && m_options.resourceMonitor) {
         m_options.resourceMonitor->setLive(false);
     }
+}
+
+void MainWindow::applyInterfaceScale(double factor) {
+    // The style scales its own controls and fonts; these sizes are SillyNotes' own.
+    const int icon = qRound(kToolIconSize * factor);
+    for (QToolButton* button : std::as_const(m_toolButtons)) {
+        button->setIconSize(QSize(icon, icon));
+    }
+    m_sizeIcon->setPixmap(Icons::get(QStringLiteral("type")).pixmap(QSize(icon, icon)));
+    m_tree->setScale(factor);
+    refreshTree();
 }
 
 void MainWindow::setResourceMonitorShown(bool shown) {
@@ -163,7 +196,6 @@ void MainWindow::buildActions() {
     };
     m_newNote = make(tr("New Note"), QKeySequence::New, [this] { newNote(m_tree->selectedFolderId()); });
     m_newFolder = make(tr("New Folder…"), QKeySequence(QStringLiteral("Ctrl+Shift+N")), [this] { askNewFolder(); });
-    m_newWindow = make(tr("New Window"), QKeySequence(QStringLiteral("Ctrl+Alt+N")), [this] { openNewWindow(); });
     m_deleteNote = make(tr("Delete Note"), QKeySequence(QStringLiteral("Ctrl+Shift+Backspace")), [this] {
         if (isReadOnlyNote()) {
             askDeletePermanently();
@@ -176,13 +208,6 @@ void MainWindow::buildActions() {
     });
     m_pinNote = make(tr("Pin Note"), QKeySequence(QStringLiteral("Ctrl+Shift+P")), [this] { togglePinCurrentNote(); });
     m_exportPdf = make(tr("Export as PDF…"), QKeySequence(QStringLiteral("Ctrl+Shift+E")), [this] { askExportPdf(); });
-    m_sendToKeep = make(tr("Send to Google Keep"), QKeySequence(QStringLiteral("Ctrl+Shift+K")), [this] {
-        sendToKeep();
-    });
-    m_copyText = make(tr("Copy Note as Text"), {}, [this] {
-        QApplication::clipboard()->setText(NoteText::shareText(m_editor->noteDocument()));
-        statusBar()->showMessage(tr("Note copied as text."), kStatusMessageMs);
-    });
     m_find = make(tr("Search"), QKeySequence::Find, [this] {
         m_search->setFocus();
         m_search->selectAll();
@@ -203,6 +228,23 @@ void MainWindow::buildActions() {
     m_resourceMonitor->setCheckable(true);
     m_resourceMonitor->setVisible(m_options.resourceMonitor != nullptr);
 
+    // Zoom (ADR 0010): the note view, and the whole interface.
+    m_noteZoomIn = make(tr("Zoom Note In"), QKeySequence(QStringLiteral("Ctrl+=")), [this] { m_editor->zoomInNote(); });
+    m_noteZoomIn->setShortcuts({QKeySequence(QStringLiteral("Ctrl+=")), QKeySequence(QStringLiteral("Ctrl++"))});
+    m_noteZoomOut = make(tr("Zoom Note Out"), QKeySequence(QStringLiteral("Ctrl+-")), [this] { m_editor->zoomOutNote(); });
+    m_noteZoomReset = make(tr("Actual Note Size"), QKeySequence(QStringLiteral("Ctrl+0")), [this] { m_editor->setZoom(1.0); });
+    InterfaceZoom* zoom = m_options.interfaceZoom;
+    m_uiZoomIn = make(tr("Bigger Interface"), QKeySequence(QStringLiteral("Ctrl+Alt+=")), [zoom] { zoom->zoomIn(); });
+    m_uiZoomOut = make(tr("Smaller Interface"), QKeySequence(QStringLiteral("Ctrl+Alt+-")), [zoom] { zoom->zoomOut(); });
+    m_uiZoomReset = make(tr("Actual Interface Size"), QKeySequence(QStringLiteral("Ctrl+Alt+0")), [zoom] { zoom->reset(); });
+    for (QAction* action : {m_uiZoomIn, m_uiZoomOut, m_uiZoomReset}) {
+        action->setEnabled(zoom != nullptr);
+    }
+    m_shortcuts = make(tr("Keyboard Shortcuts…"), QKeySequence(QStringLiteral("Ctrl+/")), [this] {
+        ShortcutsDialog dialog(actions(), this);
+        dialog.exec();
+    });
+
     // Formatting kept deliberately small: paragraph styles and size, lists, table (ADR 0006).
     const auto format = [this, &make](const QString& text, const QString& keys, auto apply) {
         QAction* action = make(text, QKeySequence(keys), apply);
@@ -218,8 +260,9 @@ void MainWindow::buildActions() {
                [this] { EditorFormatting::applyParagraphStyle(*m_editor, ParagraphStyle::Body); }),
         format(tr("Code"), QStringLiteral("Ctrl+Shift+C"),
                [this] { EditorFormatting::applyParagraphStyle(*m_editor, ParagraphStyle::Monospaced); }),
-        format(tr("Bigger Text"), QStringLiteral("Ctrl+="), [this] { EditorFormatting::changeFontSize(*m_editor, 1); }),
-        format(tr("Smaller Text"), QStringLiteral("Ctrl+-"),
+        // Ctrl+] / Ctrl+[ as in Word: Ctrl+= and Ctrl+- zoom the note (ADR 0010).
+        format(tr("Bigger Text"), QStringLiteral("Ctrl+]"), [this] { EditorFormatting::changeFontSize(*m_editor, 1); }),
+        format(tr("Smaller Text"), QStringLiteral("Ctrl+["),
                [this] { EditorFormatting::changeFontSize(*m_editor, -1); }),
     };
     m_listActions = {
@@ -250,6 +293,7 @@ QToolButton* MainWindow::toolButton(QAction* action, const QString& icon) {
     action->setIcon(Icons::get(icon));
     button->setDefaultAction(action);
     button->setAutoRaise(true);
+    m_toolButtons.append(button);
     button->setIconSize(QSize(kToolIconSize, kToolIconSize));
     const QString keys = action->shortcut().toString(QKeySequence::NativeText);
     QString tip = action->toolTip().isEmpty() ? action->text() : action->toolTip();
@@ -266,6 +310,7 @@ QToolButton* MainWindow::menuButton(const QString& icon, const QString& tip, QMe
     button->setToolTip(tip);
     button->setPopupMode(QToolButton::InstantPopup);
     button->setMenu(menu);
+    m_toolButtons.append(button);
     return button;
 }
 
@@ -280,6 +325,7 @@ QWidget* MainWindow::buildToolBar() {
     row->addSpacing(12);
     auto* sizeIcon = new QLabel;
     sizeIcon->setPixmap(Icons::get(QStringLiteral("type")).pixmap(QSize(kToolIconSize, kToolIconSize)));
+    m_sizeIcon = sizeIcon;
     sizeIcon->setToolTip(tr("Text size"));
     row->addWidget(sizeIcon);
     m_fontSize = new QSpinBox;
@@ -302,17 +348,14 @@ QWidget* MainWindow::buildToolBar() {
     row->addWidget(toolButton(m_attach, QStringLiteral("paperclip")));
     row->addStretch(1);
 
-    auto* shareMenu = new QMenu(this);
-    shareMenu->addAction(m_exportPdf);
-    shareMenu->addAction(m_sendToKeep);
-    shareMenu->addAction(m_copyText);
+    // Share = export the note as a PDF (the only way of sharing left, ADR 0009).
     auto* share = new QToolButton;
     share->setText(tr("Share"));
     share->setToolButtonStyle(Qt::ToolButtonTextOnly);
     share->setAutoRaise(true);
-    share->setToolTip(tr("Export as PDF, send to Google Keep"));
-    share->setPopupMode(QToolButton::InstantPopup);
-    share->setMenu(shareMenu);
+    share->setToolTip(tr("Export as PDF (Ctrl+Shift+E)"));
+    connect(share, &QToolButton::clicked, m_exportPdf, &QAction::trigger);
+    m_editingWidgets.append(share);
     row->addWidget(share);
     return bar;
 }
@@ -321,11 +364,8 @@ void MainWindow::buildMenus() {
     QMenu* file = menuBar()->addMenu(tr("&File"));
     file->addAction(m_newNote);
     file->addAction(m_newFolder);
-    file->addAction(m_newWindow);
     file->addSeparator();
     file->addAction(m_exportPdf);
-    file->addAction(m_sendToKeep);
-    file->addAction(m_copyText);
     file->addSeparator();
     file->addAction(tr("Close Window"), QKeySequence::Close, this, &QWidget::close);
     file->addAction(tr("Quit"), QKeySequence::Quit, qApp, &QApplication::closeAllWindows);
@@ -348,24 +388,23 @@ void MainWindow::buildMenus() {
     edit->addAction(m_find);
     edit->addAction(m_attach);
 
-    QMenu* format = menuBar()->addMenu(tr("F&ormat"));
-    format->addActions(m_styleActions.mid(0, 4));
-    format->addSeparator();
-    format->addActions(m_styleActions.mid(4));
-    format->addSeparator();
-    format->addActions(m_listActions);
-    format->addAction(m_table);
-    format->addSeparator();
-    format->addActions(m_keyOnlyActions);
-
-    QMenu* note = menuBar()->addMenu(tr("&Note"));
-    note->addAction(m_pinNote);
-    note->addAction(m_deleteNote);
-    note->addAction(m_restoreNote);
+    // No Format and Note menus (ADR 0009): formatting is the toolbar plus keys, note actions are the tree's menu.
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
-    view->addAction(m_resourceMonitor);
-    view->menuAction()->setVisible(m_options.resourceMonitor != nullptr);
+    view->addSection(tr("Note"));
+    view->addAction(m_noteZoomIn);
+    view->addAction(m_noteZoomOut);
+    view->addAction(m_noteZoomReset);
+    if (m_options.interfaceZoom) {
+        view->addSection(tr("Interface"));
+        view->addAction(m_uiZoomIn);
+        view->addAction(m_uiZoomOut);
+        view->addAction(m_uiZoomReset);
+    }
+    if (m_options.resourceMonitor) {
+        view->addSeparator();
+        view->addAction(m_resourceMonitor);
+    }
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
     if (!m_options.logFolder.isEmpty()) {
@@ -374,10 +413,11 @@ void MainWindow::buildMenus() {
             QDesktopServices::openUrl(QUrl::fromLocalFile(m_options.logFolder));
         });
     }
+    help->addAction(m_shortcuts);
+    help->addSeparator();
     help->addAction(tr("About SillyNotes"), this, [this] {
-        QMessageBox::about(this, tr("About SillyNotes"),
-                           tr("<b>SillyNotes</b><br>Simple notes, kept privately on this computer in<br>%1")
-                               .arg(QDir::toNativeSeparators(QFileInfo(m_store.databasePath()).absolutePath())));
+        AboutDialog about(QFileInfo(m_store.databasePath()).absolutePath(), m_options.logFolder, this);
+        about.exec();
     });
 }
 
@@ -458,6 +498,8 @@ void MainWindow::buildUi() {
 void MainWindow::showRowMenu(NoteTree::RowKind kind, const QString& id, const QPoint& globalPos) {
     QMenu menu(this);
     switch (kind) {
+    case NoteTree::RowKind::Pinned:
+        return; // the Pinned header has no menu: unpin from a note's own menu
     case NoteTree::RowKind::Folder:
         if (!id.isEmpty()) {
             menu.addAction(Icons::get(QStringLiteral("square-pen")), tr("New Note"), this, [this, id] { newNote(id); });
@@ -493,8 +535,6 @@ void MainWindow::showRowMenu(NoteTree::RowKind kind, const QString& id, const QP
         }
         menu.addSeparator();
         menu.addAction(m_exportPdf);
-        menu.addAction(m_sendToKeep);
-        menu.addAction(m_copyText);
         menu.addSeparator();
         menu.addAction(Icons::get(QStringLiteral("trash")), tr("Delete Note"), this, [this] { deleteCurrentNote(); });
         break;
@@ -849,14 +889,6 @@ bool MainWindow::exportCurrentNoteToPdf(const QString& path) {
     return ok;
 }
 
-MainWindow* MainWindow::openNewWindow() {
-    saveNow();
-    auto* window = new MainWindow(m_store, m_attachments, m_options);
-    window->setAttribute(Qt::WA_DeleteOnClose);
-    window->move(pos() + QPoint(kNewWindowOffset, kNewWindowOffset));
-    window->show();
-    return window;
-}
 
 void MainWindow::updateActions() {
     const NoteSummary* current = summaryOf(m_currentId);
@@ -867,8 +899,6 @@ void MainWindow::updateActions() {
     m_restoreNote->setEnabled(deleted);
     m_pinNote->setEnabled(editable);
     m_exportPdf->setEnabled(hasNote);
-    m_sendToKeep->setEnabled(hasNote);
-    m_copyText->setEnabled(hasNote);
     for (QAction* action : std::as_const(m_editingActions)) {
         action->setEnabled(editable);
     }
@@ -955,22 +985,6 @@ void MainWindow::askExportPdf() {
         statusBar()->showMessage(tr("Exported to %1").arg(QDir::toNativeSeparators(path)), kStatusMessageMs);
     } else {
         QMessageBox::warning(this, tr("Export as PDF"), tr("Could not write %1.").arg(QDir::toNativeSeparators(path)));
-    }
-}
-
-void MainWindow::sendToKeep() {
-    if (m_currentId.isEmpty()) {
-        return;
-    }
-    saveNow();
-    const bool opened = KeepShare::send(m_editor->noteDocument());
-    qCInfo(lcUi).noquote() << "note" << m_currentId << "copied for Google Keep; browser opened:" << opened;
-    if (opened) {
-        statusBar()->showMessage(
-            tr("Note copied. Google Keep opens in your browser: press Ctrl+V in the new note."), kStatusMessageMs * 2);
-    } else {
-        statusBar()->showMessage(tr("Note copied, but no browser could be opened. Go to keep.new and press Ctrl+V."),
-                                 kStatusMessageMs * 2);
     }
 }
 

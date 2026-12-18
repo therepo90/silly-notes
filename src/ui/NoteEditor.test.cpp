@@ -16,6 +16,7 @@
 #include <QTextLayout>
 #include <QTextTable>
 #include <QUrl>
+#include <QWheelEvent>
 
 namespace {
 
@@ -271,6 +272,38 @@ private slots:
         QTest::keyClicks(m_editor.get(), QStringLiteral("x"));
 
         QVERIFY(edited.count() >= 1);
+    }
+
+    void zoomScalesEveryTextSizeTogether() {
+        m_editor->loadHtml(QStringLiteral("<h1 style=\"font-size:22pt\">Title</h1><p>body text</p>"));
+        QAbstractTextDocumentLayout* layout = m_editor->document()->documentLayout();
+        const qreal titleHeight = layout->blockBoundingRect(m_editor->document()->firstBlock()).height();
+        const qreal bodyHeight = layout->blockBoundingRect(m_editor->document()->lastBlock()).height();
+        const QString html = m_editor->document()->toHtml();
+
+        m_editor->setZoom(2.0);
+
+        const qreal zoomedTitle = layout->blockBoundingRect(m_editor->document()->firstBlock()).height();
+        const qreal zoomedBody = layout->blockBoundingRect(m_editor->document()->lastBlock()).height();
+        QVERIFY2(zoomedTitle > titleHeight * 1.7, qPrintable(QStringLiteral("%1 -> %2").arg(titleHeight).arg(zoomedTitle)));
+        QVERIFY2(zoomedBody > bodyHeight * 1.7, qPrintable(QStringLiteral("%1 -> %2").arg(bodyHeight).arg(zoomedBody)));
+        QCOMPARE(m_editor->document()->toHtml(), html); // the note itself is unchanged
+    }
+
+    void ctrlWheelZoomsAndClamps() {
+        QSignalSpy zoomed(m_editor.get(), &NoteEditor::zoomChanged);
+        const QPoint center = m_editor->viewport()->rect().center();
+        QWheelEvent wheel(center, m_editor->viewport()->mapToGlobal(center), QPoint(), QPoint(0, 120), Qt::NoButton,
+                          Qt::ControlModifier, Qt::NoScrollPhase, false);
+
+        QApplication::sendEvent(m_editor->viewport(), &wheel);
+
+        QCOMPARE(zoomed.count(), 1);
+        QCOMPARE(m_editor->zoom(), 1.1);
+        m_editor->setZoom(99);
+        QCOMPARE(m_editor->zoom(), NoteEditor::kMaxZoom);
+        m_editor->setZoom(0);
+        QCOMPARE(m_editor->zoom(), NoteEditor::kMinZoom);
     }
 
     void tableGetsRowsAndColumns() {

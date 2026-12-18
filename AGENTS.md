@@ -1,9 +1,12 @@
 # AGENTS.md – SillyNotes
 
-A very simple clone of Apple Notes for Windows (macOS later): folders with notes, a rich-text editor, Recently
-Deleted, pasting pictures/videos/files with Ctrl+V, checklists, tables, code blocks with colours, PDF export, send to
-Google Keep, several windows and processes on the same notes at once. C++20, Qt 6.11 Widgets, Qlementine style,
-Lucide icons, the system font (Segoe UI). Logs, crash dumps and a resource monitor overlay as the global rules require. Decisions: [docs/adr/](docs/adr/README.md) — read them before changing what they cover.
+A very simple clone of Apple Notes for Windows (macOS later) by RepoGamesStudio: folders with notes, a rich-text
+editor, Pinned, Recently Deleted, pasting pictures/videos/files with Ctrl+V, checklists, tables, code blocks with
+colours, PDF export, several processes on the same notes at once. C++20, Qt 6.11 Widgets, Qlementine style, Lucide
+icons, the system font (Segoe UI). Logs, crash dumps and a resource monitor overlay as the global rules require.
+Decisions: [docs/adr/](docs/adr/README.md) — read them before changing what they cover.
+Repository: https://github.com/therepo90/silly-notes (`main`, public). License: all rights reserved (`LICENSE`) – the
+owner rejected MIT; never add an open-source license or license headers that grant rights.
 
 ## Working with the owner
 
@@ -11,7 +14,8 @@ Lucide icons, the system font (Segoe UI). Logs, crash dumps and a resource monit
 - Every commit updates [CHANGELOG.md](CHANGELOG.md) in the same commit; uncommitted work goes under `## Unreleased`.
 - **Keep it very simple.** The owner rejected: a custom title bar (wants the system's own), a note list with date
   sections ("Today", "Previous 7 Days"), tags in the sidebar, "On My Computer", a "New Folder" button, a "…" menu
-  button instead of a menu bar, a table button, a dropdown behind "T", icon-only "Share", the Inter font ("boring"), Nunito ("blurry"; wants a standard font), a folder called "Notes" (it is "Recent").
+  button instead of a menu bar, a table button, a dropdown behind "T", icon-only "Share", the Inter font ("boring"), Nunito ("blurry"; wants a standard font), a folder called "Notes" (it is "Recent"), Google Keep, Copy as Text, New Window, Format and
+  Note menus (ADR 0009). The owner confirmed: PDF export and Ctrl+V pasting work. Font: Segoe UI (system).
   Toolbar now: New Note, T + text size, lists, attach, "Share" (ADR 0008); the rest is in the menu bar. The left
   column works like Claude Code's session list (ADR 0007). Show a screenshot before larger UI changes.
 - The notes are private (`PrivateFolder`, ADR 0008): never loosen the folder's ACL, never log note text.
@@ -25,7 +29,7 @@ to unpack Qt's .7z). `scripts/deps.sh` fills `deps/` (Qt 6.11.3 msvc2022_64 qtba
 1.6.0 source; ADR 0002). Lucide SVGs are committed in `assets/icons/`.
 
 ```powershell
-$root = 'C:\Users\Repo\projects\claude\sillynotes'
+$root = 'C:\path\to\silly-notes'   # this repository's folder
 $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
 cmake -S $root --preset windows
 cmake --build "$root\build\windows" --config Debug      # or Release (the app the owner runs)
@@ -55,7 +59,7 @@ above (bash hangs in the agent's shell).
 |---|---|---|
 | core (no widgets) | `src/core` | `AppLog` (log files), `LogCategories`, `ResourceMonitor` + `ResourceSampler` (interface) + `ResourceModels.h`, `NoteStore` (SQLite, revisions, conflict refusal, `PRAGMA data_version` polling; ADR 0003), `NoteModels.h`, `NoteText` (title, snippet, hashtags, share text), `NoteDocument` (`attachment:` images, code blocks restored from their background), `AttachmentStore` (SHA-256 named files), `AttachmentCard` (video/file cards), `VideoThumbnailer` (QMediaPlayer, silent), `CodeHighlighter` (ADR 0004), `PdfExporter` |
 | platform | `src/platform` | the only OS calls: `ResourceSampler.win.cpp`, `CrashHandler` (minidumps), `PrivateFolder` (ACL / chmod 700); `*.generic.cpp` elsewhere |
-| ui | `src/ui` | `MainWindow` (QMainWindow, native frame and menu bar; tree, toolbar, editor; autosave; conflict copies), `ResourceOverlay`, `NoteTree` (folder headers + notes, "…"/"+" buttons, own painting), `NoteEditor` (paste/drop of images, videos, files; checkbox clicks; Enter after headings), `EditorFormatting`, `KeepShare` (ADR 0005), `Theme` (installs Qlementine), `Icons` (Lucide by name), `AppIcon` |
+| ui | `src/ui` | `MainWindow` (QMainWindow, native frame and menu bar; tree, toolbar, editor; autosave; conflict copies), `ResourceOverlay`, `NoteTree` (folder headers + notes, "…"/"+" buttons, own painting), `NoteEditor` (paste/drop of images, videos, files; checkbox clicks; Enter after headings), `EditorFormatting`, `AboutDialog` (studio, folders, click copies the path), `Theme` (installs Qlementine), `Icons` (Lucide by name), `AppIcon` |
 | app | `src/app` | `main.cpp` (log first, crash handler, private folders, monitor; `--data-dir`, `--settings`), `IconExport.main.cpp` |
 
 Conventions (as Clipforge): Qt naming, one class per file, types in `*Models.h`, `enum class`, results not exceptions.
@@ -80,11 +84,19 @@ Tests: Qt Test next to the code (`X.test.cpp`, `MainWindow.integration.test.cpp`
 - `QTextEdit` passes its widget font to the document: the editor sets `NoteDocument::bodyFont()` explicitly.
 - Qt's `QFileInfo::permission(ReadOther)` does not reflect a protected Windows ACL: `PrivateFolderTest` checks SIDs
   (`PrivateFolder::grantedSids`).
-- Ctrl+Shift+M is the resource monitor (global rules); "Code" paragraphs use Ctrl+Shift+C.
+- Ctrl+Shift+M is the resource monitor (global rules); "Code" paragraphs use Ctrl+Shift+C. Ctrl+= / Ctrl+- / Ctrl+0 zoom
+  the note, Ctrl+Alt+= / - / 0 the interface, Ctrl+] / Ctrl+[ change the text size (ADR 0010). Every new action with a
+  shortcut is added to the window (`make` in `buildActions`), so Help → Keyboard Shortcuts lists it by itself.
+- Note zoom works by giving the document layout a paint device with a higher DPI (`NoteEditor::setZoom`); never zoom
+  by changing fonts in the document (that would change the note and its PDF).
+- Interface size: a scaled copy of the Qlementine theme (`InterfaceZoom`); sizes SillyNotes sets itself must follow
+  `InterfaceZoom::changed` (see `MainWindow::applyInterfaceScale`).
 
 ## State (2026-12-18)
 
-Not committed. Built (Debug + Release, `/WX`) and tested: 10 test executables pass. Not verified by hand in the real app yet:
+Pushed to `origin/main`: `0b555ea` (ADR 0001–0008) and the commit with ADR 0009 (fewer menus, Pinned, About), ADR
+0010 (interface size, note zoom), the public README and the license. Built (Debug + Release, `/WX`) and tested: 13 test executables pass in both
+configurations. Not verified by hand in the real app yet:
 pasting with Ctrl+V, Recently Deleted, PDF export and two processes at once (covered by tests only); macOS build.
 Known look issue: checklist boxes are Qt's plain squares, not round Notes-style circles. Not done from the global C++
 rules: ASan runs, `/analyze`, clang-tidy; macOS resource sampler and crash dumps are placeholders.

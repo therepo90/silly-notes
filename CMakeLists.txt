@@ -58,14 +58,16 @@ endif()
 target_link_libraries(sillynotes_platform PUBLIC sillynotes_core)
 
 add_library(sillynotes_ui STATIC
+    src/ui/AboutDialog.cpp
     src/ui/AppIcon.cpp
     src/ui/Icons.cpp
+    src/ui/InterfaceZoom.cpp
     src/ui/EditorFormatting.cpp
-    src/ui/KeepShare.cpp
     src/ui/MainWindow.cpp
     src/ui/NoteEditor.cpp
     src/ui/NoteTree.cpp
     src/ui/ResourceOverlay.cpp
+    src/ui/ShortcutsDialog.cpp
     src/ui/Theme.cpp
 )
 target_link_libraries(sillynotes_ui PUBLIC sillynotes_core Qt6::Widgets Qt6::Svg qlementine)
@@ -115,5 +117,8 @@ sillynotes_add_test(NoteDocumentTest src/core/NoteDocument.test.cpp)
 sillynotes_add_test(NoteStoreTest src/core/NoteStore.test.cpp)
 sillynotes_add_test(NoteTextTest src/core/NoteText.test.cpp)
 sillynotes_add_test(PdfExporterTest src/core/PdfExporter.test.cpp)
+sillynotes_add_test(AboutDialogTest src/ui/AboutDialog.test.cpp)
+sillynotes_add_test(InterfaceZoomTest src/ui/InterfaceZoom.test.cpp)
+sillynotes_add_test(ShortcutsDialogTest src/ui/ShortcutsDialog.test.cpp)
 sillynotes_add_test(NoteEditorTest src/ui/NoteEditor.test.cpp)
 sillynotes_add_test(MainWindowIntegrationTest src/ui/MainWindow.integration.test.cpp)

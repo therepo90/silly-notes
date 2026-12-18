@@ -5,14 +5,15 @@
 #include <QSet>
 #include <QTreeWidget>
 
-// The left column, like the session list of Claude Code: each folder is a small grey header that folds open and
-// closed, its notes are listed under it, and Recently Deleted comes last (folded). A row shows "…" (its menu) when
-// the mouse is over it or it is selected; a folder header also shows "+" (new note in that folder).
+// The left column, like the session list of Claude Code: Pinned first (pinned notes from every folder), then each
+// folder as a small grey header that folds open and closed with its notes under it, and Recently Deleted last
+// (folded). A row shows "…" (its menu) when the mouse is over it or it is selected; a folder header also shows "+"
+// (new note in that folder).
 class NoteTree final : public QTreeWidget {
     Q_OBJECT
 
 public:
-    enum class RowKind { Folder, Trash, Note };
+    enum class RowKind { Pinned, Folder, Trash, Note };
 
     explicit NoteTree(QWidget* parent = nullptr);
 
@@ -22,9 +23,12 @@ public:
     QString selectedNoteId() const;
     // The folder of the selected row (a folder header or a note), empty when there is none.
     QString selectedFolderId() const;
-    // Notes in the order they are shown; `inTrash` picks Recently Deleted instead of the folders.
+    // Notes in the order they are shown (Pinned, then the folders); `inTrash` picks Recently Deleted instead.
     QStringList noteIds(bool inTrash) const;
+    QStringList pinnedNoteIds() const;
     void setFolderExpanded(const QString& folderId, bool expanded);
+    // Interface size (ADR 0010): row heights, indents and buttons grow with it; rebuild() applies it to the rows.
+    void setScale(double scale);
 
     static QString titleOf(const NoteSummary& note);
 
@@ -50,6 +54,9 @@ private:
     QTreeWidgetItem* noteItem(const QString& id) const;
     QString folderKey(const QTreeWidgetItem* item) const;
 
+    int px(int value) const;
+
+    double m_scale = 1.0;
     QSet<QString> m_collapsed; // folders the user folded (Recently Deleted starts folded)
     QPersistentModelIndex m_hovered;
     bool m_rebuilding = false;

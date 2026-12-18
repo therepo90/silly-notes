@@ -6,7 +6,6 @@
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextFragment>
-#include <QTextList>
 
 namespace {
 
@@ -83,36 +82,4 @@ NoteContent NoteText::contentOf(const QTextDocument& document) {
     content.snippet = snippetOf(content.plainText);
     content.thumbnail = firstImage(document);
     return content;
-}
-
-QString NoteText::shareText(const QTextDocument& document) {
-    QStringList lines;
-    for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
-        QString text = block.text();
-        text.remove(QChar::ObjectReplacementCharacter);
-        text.replace(QChar::Nbsp, u' ');
-        QString prefix;
-        switch (block.blockFormat().marker()) {
-        case QTextBlockFormat::MarkerType::Checked:
-            prefix = QStringLiteral("☑ ");
-            break;
-        case QTextBlockFormat::MarkerType::Unchecked:
-            prefix = QStringLiteral("☐ ");
-            break;
-        case QTextBlockFormat::MarkerType::NoMarker:
-            if (const QTextList* list = block.textList()) {
-                const QTextListFormat::Style style = list->format().style();
-                const bool numbered = style == QTextListFormat::ListDecimal ||
-                                      style == QTextListFormat::ListLowerAlpha ||
-                                      style == QTextListFormat::ListUpperAlpha ||
-                                      style == QTextListFormat::ListLowerRoman ||
-                                      style == QTextListFormat::ListUpperRoman;
-                prefix = numbered ? list->itemText(block) + u' ' : QStringLiteral("• ");
-            }
-            break;
-        }
-        const int indent = block.textList() ? qMax(0, block.textList()->format().indent() - 1) : 0;
-        lines.append(QString(indent * 2, u' ') + prefix + text);
-    }
-    return lines.join(u'\n').trimmed();
 }

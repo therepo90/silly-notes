@@ -18,6 +18,7 @@ class QLabel;
 class QLineEdit;
 class QMenu;
 class QSettings;
+class QLabel;
 class QSpinBox;
 class QToolButton;
 class ResourceOverlay;
@@ -53,7 +54,6 @@ public:
     void restoreCurrentNote();
     void deleteCurrentNotePermanently(); // no question asked: the menu asks first
     bool exportCurrentNoteToPdf(const QString& path);
-    MainWindow* openNewWindow();
     // Applies everything the store says now (normally queued after each change).
     void refreshNow();
 
@@ -66,6 +66,7 @@ private:
     QWidget* buildToolBar();
     void buildMenus();
     void syncFontSize();
+    void applyInterfaceScale(double factor);
     QToolButton* toolButton(QAction* action, const QString& icon);
     QToolButton* menuButton(const QString& icon, const QString& tip, QMenu* menu);
     void showRowMenu(NoteTree::RowKind kind, const QString& id, const QPoint& globalPos);
@@ -90,7 +91,6 @@ private:
     void askEmptyTrash();
     void askDeletePermanently();
     void askExportPdf();
-    void sendToKeep();
 
     NoteStore& m_store;
     AttachmentStore& m_attachments;
@@ -106,13 +106,10 @@ private:
 
     QAction* m_newNote = nullptr;
     QAction* m_newFolder = nullptr;
-    QAction* m_newWindow = nullptr;
     QAction* m_deleteNote = nullptr;
     QAction* m_restoreNote = nullptr;
     QAction* m_pinNote = nullptr;
     QAction* m_exportPdf = nullptr;
-    QAction* m_sendToKeep = nullptr;
-    QAction* m_copyText = nullptr;
     QAction* m_find = nullptr;
     QAction* m_attach = nullptr;
     QAction* m_table = nullptr;
@@ -122,6 +119,15 @@ private:
     QList<QAction*> m_editingActions; // disabled while no editable note is open
     QList<QWidget*> m_editingWidgets;
     QSpinBox* m_fontSize = nullptr;
+    QLabel* m_sizeIcon = nullptr;
+    QList<QToolButton*> m_toolButtons; // their icons follow the interface size
+    QAction* m_noteZoomIn = nullptr;
+    QAction* m_noteZoomOut = nullptr;
+    QAction* m_noteZoomReset = nullptr;
+    QAction* m_uiZoomIn = nullptr;
+    QAction* m_uiZoomOut = nullptr;
+    QAction* m_uiZoomReset = nullptr;
+    QAction* m_shortcuts = nullptr;
     bool m_syncingFontSize = false;
 
     QList<Folder> m_folders;

@@ -3,7 +3,6 @@
 #include <QTest>
 #include <QTextCursor>
 #include <QTextDocument>
-#include <QTextList>
 
 class NoteTextTest final : public QObject {
     Q_OBJECT
@@ -50,27 +49,6 @@ private slots:
         cursor.insertImage(image);
 
         QCOMPARE(NoteText::firstImage(document), QString());
-    }
-
-    void shareTextKeepsListMarkers() {
-        QTextDocument document;
-        QTextCursor cursor(&document);
-        cursor.insertText(QStringLiteral("Packing"));
-        cursor.insertBlock();
-        QTextListFormat list;
-        list.setStyle(QTextListFormat::ListDisc);
-        cursor.createList(list);
-        cursor.insertText(QStringLiteral("socks"));
-        QTextBlockFormat checked = cursor.blockFormat();
-        checked.setMarker(QTextBlockFormat::MarkerType::Checked);
-        cursor.setBlockFormat(checked);
-        cursor.insertBlock();
-        QTextBlockFormat unchecked = cursor.blockFormat();
-        unchecked.setMarker(QTextBlockFormat::MarkerType::Unchecked);
-        cursor.setBlockFormat(unchecked);
-        cursor.insertText(QStringLiteral("passport"));
-
-        QCOMPARE(NoteText::shareText(document), QStringLiteral("Packing\n☑ socks\n☐ passport"));
     }
 
     void contentOfDerivesListFields() {

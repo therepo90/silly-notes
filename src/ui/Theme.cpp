@@ -17,7 +17,7 @@ void useSystemFamily(QFont& font) {
 
 } // namespace
 
-void Theme::install(QApplication& app) {
+oclero::qlementine::Theme Theme::install(QApplication& app) {
     // Qlementine is a static library: its themes and icons need an explicit resource init.
     oclero::qlementine::resources::initializeResources();
     auto* style = new oclero::qlementine::QlementineStyle(&app);
@@ -33,4 +33,5 @@ void Theme::install(QApplication& app) {
     QFont appFont = QApplication::font();
     useSystemFamily(appFont);
     QApplication::setFont(appFont);
+    return theme;
 }

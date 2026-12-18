@@ -2,6 +2,7 @@
 
 #include "ui/UiModels.h"
 
+#include <QImage>
 #include <QTextEdit>
 
 class AttachmentStore;
@@ -15,6 +16,9 @@ class NoteEditor final : public QTextEdit {
 
 public:
     static constexpr int kMaxImageWidth = 560;
+    static constexpr double kMinZoom = 0.5;
+    static constexpr double kMaxZoom = 3.0;
+    static constexpr double kZoomStep = 0.1;
 
     NoteEditor(const AttachmentStore& attachments, const MainWindowOptions& options, QWidget* parent = nullptr);
 
@@ -31,10 +35,18 @@ public:
     QString attachmentAt(const QPoint& viewportPos) const;
     bool openAttachment(const QString& name) const;
 
+    // View zoom of the note (ADR 0010): text of every size and pictures grow together; the note itself (and its PDF)
+    // does not change. Ctrl+wheel and View → Zoom In/Out/Actual Size.
+    [[nodiscard]] double zoom() const { return m_zoom; }
+    void setZoom(double zoom);
+    void zoomInNote() { setZoom(m_zoom + kZoomStep); }
+    void zoomOutNote() { setZoom(m_zoom - kZoomStep); }
+
 signals:
     // The user changed the note (typing, formatting, pasting).
     void edited();
     void videoThumbnailReady();
+    void zoomChanged(double zoom);
 
 protected:
     bool canInsertFromMimeData(const QMimeData* source) const override;
@@ -44,6 +56,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
 
 private:
     void insertImageAttachment(const QString& name, const QSize& size, const QString& linkName);
@@ -58,4 +71,7 @@ private:
     CodeHighlighter* m_highlighter = nullptr;
     bool m_loading = false;
     bool m_swallowRelease = false; // the press ticked a checkbox; the release must not move the cursor
+    double m_zoom = 1.0;
+    // The device the note is laid out for: same as the screen, with its DPI multiplied by the zoom.
+    QImage m_zoomDevice;
 };

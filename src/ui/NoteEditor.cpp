@@ -20,6 +20,10 @@
 #include <QTextBlock>
 #include <QTextTable>
 #include <QUrl>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -63,6 +67,37 @@ NoteEditor::NoteEditor(const AttachmentStore& attachments, const MainWindowOptio
             emit edited();
         }
     });
+}
+
+void NoteEditor::setZoom(double zoom) {
+    const double next = std::clamp(std::round(zoom / kZoomStep) * kZoomStep, kMinZoom, kMaxZoom);
+    if (std::abs(next - m_zoom) < 1e-6) {
+        return;
+    }
+    m_zoom = next;
+    // The layout turns points into pixels with its paint device's DPI: a device with the screen's DPI times the zoom
+    // makes every font size (headings and explicit sizes too) and picture grow by the same factor, while the
+    // document's content stays as it is.
+    const QPaintDevice* screen = viewport();
+    m_zoomDevice = QImage(1, 1, QImage::Format_ARGB32_Premultiplied);
+    m_zoomDevice.setDotsPerMeterX(qRound(screen->logicalDpiX() * m_zoom / 0.0254));
+    m_zoomDevice.setDotsPerMeterY(qRound(screen->logicalDpiY() * m_zoom / 0.0254));
+    m_document->documentLayout()->setPaintDevice(std::abs(m_zoom - 1.0) < 1e-6 ? nullptr : &m_zoomDevice);
+    m_document->markContentsDirty(0, m_document->characterCount());
+    viewport()->update();
+    emit zoomChanged(m_zoom);
+}
+
+void NoteEditor::wheelEvent(QWheelEvent* event) {
+    if (event->modifiers() & Qt::ControlModifier) {
+        const int steps = event->angleDelta().y() / QWheelEvent::DefaultDeltasPerStep;
+        if (steps != 0) {
+            setZoom(m_zoom + steps * kZoomStep);
+        }
+        event->accept();
+        return;
+    }
+    QTextEdit::wheelEvent(event);
 }
 
 void NoteEditor::loadHtml(const QString& html) {

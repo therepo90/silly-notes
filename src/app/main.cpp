@@ -10,6 +10,7 @@
 #include "platform/CrashHandler.h"
 #include "platform/PrivateFolder.h"
 #include "ui/AppIcon.h"
+#include "ui/InterfaceZoom.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
 
@@ -22,6 +23,8 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QSysInfo>
+
+#include <memory>
 
 namespace {
 
@@ -67,7 +70,7 @@ int main(int argc, char* argv[]) {
 
     QApplication app(argc, argv);
     QApplication::setWindowIcon(AppIcon::icon());
-    Theme::install(app);
+    const oclero::qlementine::Theme baseTheme = Theme::install(app);
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("SillyNotes – simple notes"));
@@ -115,6 +118,16 @@ int main(int argc, char* argv[]) {
     store.startWatching(kExternalChangePollMs);
     AttachmentStore attachments(QDir(dataFolder).filePath(QStringLiteral("attachments")));
 
+    // The interface size the user chose last time (MainWindow stores it in the same settings).
+    InterfaceZoom interfaceZoom(baseTheme);
+    {
+        const std::unique_ptr<QSettings> stored = parser.isSet(settingsOption)
+                                                      ? std::make_unique<QSettings>(parser.value(settingsOption),
+                                                                                    QSettings::IniFormat)
+                                                      : std::make_unique<QSettings>();
+        interfaceZoom.setFactor(stored->value(QStringLiteral("view/interfaceSize"), 1.0).toDouble());
+    }
+
     ResourceMonitor monitor(ResourceSampler::createForThisProcess());
     monitor.start();
 
@@ -122,6 +135,7 @@ int main(int argc, char* argv[]) {
     options.settingsFile = parser.value(settingsOption);
     options.resourceMonitor = &monitor;
     options.logFolder = logs;
+    options.interfaceZoom = &interfaceZoom;
     auto* window = new MainWindow(store, attachments, options);
     window->setAttribute(Qt::WA_DeleteOnClose);
     window->show();

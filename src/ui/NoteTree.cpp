@@ -20,6 +20,7 @@ constexpr int kHeaderIndent = 10;
 constexpr int kNoteIndent = 14;
 constexpr int kButtonSize = 22;
 constexpr auto kTrashKey = "trash";
+constexpr auto kPinnedKey = "pinned";
 
 const QColor kHeaderText(0x80, 0x80, 0x85);
 const QColor kRowSelected(0xE4, 0xE4, 0xE7);
@@ -99,7 +100,16 @@ QString NoteTree::idOf(const QTreeWidgetItem* item) {
 }
 
 QString NoteTree::folderKey(const QTreeWidgetItem* item) const {
-    return kindOf(item) == RowKind::Trash ? QString::fromLatin1(kTrashKey) : idOf(item);
+    switch (kindOf(item)) {
+    case RowKind::Trash:
+        return QString::fromLatin1(kTrashKey);
+    case RowKind::Pinned:
+        return QString::fromLatin1(kPinnedKey);
+    case RowKind::Folder:
+    case RowKind::Note:
+        return idOf(item);
+    }
+    return idOf(item);
 }
 
 QString NoteTree::titleOf(const NoteSummary& note) {
@@ -133,14 +143,27 @@ void NoteTree::rebuild(const QList<Folder>& folders, const QList<NoteSummary>& n
         return item;
     };
 
+    // Pinned notes from every folder, on top; they are not listed again in their folder.
+    auto* pinned = new QTreeWidgetItem(this, {QStringLiteral("Pinned")});
+    pinned->setData(0, kKindRole, static_cast<int>(RowKind::Pinned));
+    pinned->setSizeHint(0, QSize(0, px(kHeaderHeight)));
+    for (const NoteSummary& note : std::as_const(sorted)) {
+        if (!note.isDeleted() && note.pinned && (!searching || matches(note, query))) {
+            addRow(pinned, RowKind::Note, note.id, titleOf(note), px(kNoteHeight));
+        }
+    }
+    pinned->setHidden(pinned->childCount() == 0);
+    pinned->setExpanded(searching || !m_collapsed.contains(QString::fromLatin1(kPinnedKey)));
+
     for (const Folder& folder : folders) {
         auto* header = new QTreeWidgetItem(this, {folder.name});
         header->setData(0, kKindRole, static_cast<int>(RowKind::Folder));
         header->setData(0, kIdRole, folder.id);
-        header->setSizeHint(0, QSize(0, kHeaderHeight));
+        header->setSizeHint(0, QSize(0, px(kHeaderHeight)));
         for (const NoteSummary& note : std::as_const(sorted)) {
-            if (!note.isDeleted() && note.folderId == folder.id && (!searching || matches(note, query))) {
-                addRow(header, RowKind::Note, note.id, titleOf(note), kNoteHeight);
+            if (!note.isDeleted() && !note.pinned && note.folderId == folder.id &&
+                (!searching || matches(note, query))) {
+                addRow(header, RowKind::Note, note.id, titleOf(note), px(kNoteHeight));
             }
         }
         header->setHidden(searching && header->childCount() == 0);
@@ -150,10 +173,10 @@ void NoteTree::rebuild(const QList<Folder>& folders, const QList<NoteSummary>& n
     if (!searching) {
         auto* trash = new QTreeWidgetItem(this, {QStringLiteral("Recently Deleted")});
         trash->setData(0, kKindRole, static_cast<int>(RowKind::Trash));
-        trash->setSizeHint(0, QSize(0, kHeaderHeight));
+        trash->setSizeHint(0, QSize(0, px(kHeaderHeight)));
         for (const NoteSummary& note : std::as_const(sorted)) {
             if (note.isDeleted()) {
-                addRow(trash, RowKind::Note, note.id, titleOf(note), kNoteHeight);
+                addRow(trash, RowKind::Note, note.id, titleOf(note), px(kNoteHeight));
             }
         }
         trash->setExpanded(!m_collapsed.contains(QString::fromLatin1(kTrashKey)));
@@ -211,6 +234,7 @@ QString NoteTree::selectedFolderId() const {
     if (kindOf(item) == RowKind::Note) {
         item = item->parent();
     }
+    // A pinned note belongs to a folder that is not its parent row here: new notes then go to the default folder.
     return item && kindOf(item) == RowKind::Folder ? idOf(item) : QString();
 }
 
@@ -228,6 +252,19 @@ QStringList NoteTree::noteIds(bool inTrash) const {
     return ids;
 }
 
+QStringList NoteTree::pinnedNoteIds() const {
+    QStringList ids;
+    for (int i = 0; i < topLevelItemCount(); ++i) {
+        const QTreeWidgetItem* group = topLevelItem(i);
+        if (kindOf(group) == RowKind::Pinned && !group->isHidden()) {
+            for (int j = 0; j < group->childCount(); ++j) {
+                ids.append(idOf(group->child(j)));
+            }
+        }
+    }
+    return ids;
+}
+
 void NoteTree::setFolderExpanded(const QString& folderId, bool expanded) {
     for (int i = 0; i < topLevelItemCount(); ++i) {
         QTreeWidgetItem* group = topLevelItem(i);
@@ -237,12 +274,21 @@ void NoteTree::setFolderExpanded(const QString& folderId, bool expanded) {
     }
 }
 
+int NoteTree::px(int value) const {
+    return qRound(value * m_scale);
+}
+
+void NoteTree::setScale(double scale) {
+    m_scale = scale;
+}
+
 QRect NoteTree::moreRect(const QRect& row) const {
-    return {row.right() - kButtonSize - 6, row.center().y() - kButtonSize / 2 + 1, kButtonSize, kButtonSize};
+    const int size = px(kButtonSize);
+    return {row.right() - size - 6, row.center().y() - size / 2 + 1, size, size};
 }
 
 QRect NoteTree::plusRect(const QRect& row) const {
-    return moreRect(row).translated(-kButtonSize - 2, 0);
+    return moreRect(row).translated(-px(kButtonSize) - 2, 0);
 }
 
 void NoteTree::drawBranches(QPainter*, const QRect&, const QModelIndex&) const {}
@@ -267,7 +313,7 @@ void NoteTree::drawRow(QPainter* painter, const QStyleOptionViewItem& option, co
             painter->drawRoundedRect(QRectF(row), 8, 8);
         }
         const int right = selected || hovered ? moreRect(row).left() - 4 : row.right() - 8;
-        const QRect text(row.left() + kNoteIndent, row.top(), right - row.left() - kNoteIndent, row.height());
+        const QRect text(row.left() + px(kNoteIndent), row.top(), right - row.left() - px(kNoteIndent), row.height());
         painter->setFont(font);
         painter->setPen(Theme::kText);
         painter->drawText(text, Qt::AlignLeft | Qt::AlignVCenter,
@@ -281,13 +327,13 @@ void NoteTree::drawRow(QPainter* painter, const QStyleOptionViewItem& option, co
         painter->setFont(font);
         painter->setPen(kHeaderText);
         const QFontMetrics metrics(font);
-        const QRect text = row.adjusted(kHeaderIndent, 4, 0, 0);
+        const QRect text = row.adjusted(px(kHeaderIndent), 4, 0, 0);
         const QString label = metrics.elidedText(item->text(0), Qt::ElideRight, row.width() - 90);
         painter->drawText(text, Qt::AlignLeft | Qt::AlignVCenter, label);
         painter->setPen(QPen(kHeaderText, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         const int chevronX = text.left() + metrics.horizontalAdvance(label) + 10;
         drawChevron(*painter, QPointF(chevronX, text.center().y() + 1), item->isExpanded());
-        if (hovered || selected) {
+        if ((hovered || selected) && kind != RowKind::Pinned) {
             painter->setPen(QPen(Theme::kSecondaryText, 1.4, Qt::SolidLine, Qt::RoundCap));
             drawDots(*painter, moreRect(row));
             if (kind == RowKind::Folder) {
@@ -307,7 +353,7 @@ void NoteTree::mousePressEvent(QMouseEvent* event) {
     const QRect row = visualItemRect(item).adjusted(6, 1, -6, -1);
     const QPoint pos = event->position().toPoint();
     const RowKind kind = kindOf(item);
-    if (moreRect(row).contains(pos)) {
+    if (moreRect(row).contains(pos) && kind != RowKind::Pinned) {
         setCurrentItem(item);
         emit menuRequested(kind, idOf(item), viewport()->mapToGlobal(moreRect(row).bottomLeft()));
         return;

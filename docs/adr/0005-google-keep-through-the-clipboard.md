@@ -1,6 +1,6 @@
 # 0005. Google Keep through the clipboard and keep.new
 
-- Status: Accepted
+- Status: Superseded by 0009 (the owner removed Google Keep)
 - Date: 2026-12-18
 
 ## Context

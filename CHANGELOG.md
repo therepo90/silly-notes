@@ -2,7 +2,32 @@
 
 All notable changes to SillyNotes. Format: [Keep a Changelog](https://keepachangelog.com), newest first.
 
-## 2026-12-18 – feat: SillyNotes, a simple notes app (ADR 0001–0008)
+## 2026-12-19 – feat: Pinned, About, interface and note zoom, simpler menus, license (ADR 0009, 0010)
+
+### Added
+
+- Pinned: pinning a note moves it to a "Pinned" section at the top of the list.
+- About shows RepoGamesStudio (therepo90.github.io) and where your notes and logs are; click a folder to copy its
+  path.
+- Interface size: View → Bigger / Smaller / Actual Interface Size (Ctrl+Alt+= / Ctrl+Alt+- / Ctrl+Alt+0) makes every
+  control, icon and label bigger or smaller at once; remembered.
+- Note zoom: Ctrl + mouse wheel, Ctrl+= / Ctrl+- / Ctrl+0 (also in View) zoom the open note, headings and pictures
+  included, without changing the note; remembered.
+- Help → Keyboard Shortcuts (Ctrl+/) lists every shortcut.
+
+### Changed
+
+- Bigger / Smaller Text is now Ctrl+] / Ctrl+[ (Ctrl+= and Ctrl+- zoom the note).
+- The README is written for a public repository: screenshots, features, shortcuts, where the notes are, building.
+- License: all rights reserved – the code is public to read, but using, copying or changing it needs permission from
+  RepoGamesStudio.
+
+### Removed
+
+- Send to Google Keep, Copy Note as Text, New Window, and the Format and Note menus (the toolbar, the keys and the
+  note's own menu cover them). Share now exports a PDF directly.
+
+## 2026-12-18 – 0b555ea feat: SillyNotes, a simple notes app (ADR 0001–0008)
 
 ### Added
 

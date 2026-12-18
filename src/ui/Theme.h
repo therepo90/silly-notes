@@ -1,5 +1,7 @@
 #pragma once
 
+#include <oclero/qlementine/style/Theme.hpp>
+
 #include <QColor>
 
 class QApplication;
@@ -12,6 +14,7 @@ public:
     static inline const QColor kText{0x1D, 0x1D, 0x1F};
     static inline const QColor kSecondaryText{0x86, 0x86, 0x8B};
 
-    // Installs the Qlementine style on the application. Tests leave it out and run with Qt's default style.
-    static void install(QApplication& app);
+    // Installs the Qlementine style on the application and returns its theme (the base for InterfaceZoom). Tests leave
+    // it out and run with Qt's default style.
+    static oclero::qlementine::Theme install(QApplication& app);
 };

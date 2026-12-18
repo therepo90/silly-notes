@@ -141,6 +141,24 @@ private slots:
         QCOMPARE(main->tree()->selectedFolderId(), trips);
     }
 
+    void pinnedNotesMoveToThePinnedSection() {
+        const QString shopping = noteWith(*m_store, QStringLiteral("Shopping"));
+        const QString other = noteWith(*m_store, QStringLiteral("Other"));
+        auto main = window(*m_store);
+        main->openNote(shopping);
+
+        main->togglePinCurrentNote();
+
+        QVERIFY(m_store->note(shopping)->summary.pinned);
+        QCOMPARE(main->tree()->pinnedNoteIds(), QStringList({shopping}));
+        QCOMPARE(main->visibleNoteIds(), QStringList({shopping, other})); // Pinned first, not listed twice
+
+        main->togglePinCurrentNote();
+
+        QVERIFY(main->tree()->pinnedNoteIds().isEmpty());
+        QVERIFY(main->visibleNoteIds().contains(shopping));
+    }
+
     void newNoteGoesToSelectedFolder() {
         auto main = window(*m_store);
         const QString trips = main->createFolder(QStringLiteral("Trips"));
@@ -168,7 +186,7 @@ private slots:
         const QString id = noteWith(*m_store, QStringLiteral("Shared"));
         auto first = window(*m_store);
         first->openNote(id);
-        std::unique_ptr<MainWindow> second(first->openNewWindow());
+        auto second = window(*m_store); // two windows on one store, as two windows of one process
         second->openNote(id);
 
         type(*first, QStringLiteral(" from first"));

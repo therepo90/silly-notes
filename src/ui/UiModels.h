@@ -2,6 +2,7 @@
 
 #include <QString>
 
+class InterfaceZoom;
 class ResourceMonitor;
 
 // The "Aa" menu: one style per paragraph, as in Apple Notes.
@@ -28,6 +29,8 @@ struct MainWindowOptions {
     int videoThumbnailTimeoutMs = 8000;
     // The process's resource monitor (not owned); null = no overlay (tests).
     ResourceMonitor* resourceMonitor = nullptr;
+    // The process's interface size (not owned); null = no interface zoom (tests use the default style).
+    InterfaceZoom* interfaceZoom = nullptr;
     // Where the log files are, for "Open Log Folder"; empty hides the action.
     QString logFolder;
 };

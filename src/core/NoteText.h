@@ -7,7 +7,7 @@
 
 class QTextDocument;
 
-// What a note's document says about itself: title, preview line, tags, first picture, shareable text.
+// What a note's document says about itself: title, preview line, tags, first picture.
 class NoteText final {
 public:
     static constexpr int kMaxTitleLength = 120;
@@ -25,6 +25,4 @@ public:
     static QStringList hashtags(const QString& plainText);
     // Attachment name of the first picture in the document, empty when there is none.
     static QString firstImage(const QTextDocument& document);
-    // Plain text for other apps (Google Keep, the clipboard): list items keep "•", "1." and "☐"/"☑" markers.
-    static QString shareText(const QTextDocument& document);
 };
