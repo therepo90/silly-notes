@@ -3,6 +3,7 @@
 #include "core/AttachmentStore.h"
 #include "core/LogCategories.h"
 #include "core/ResourceMonitor.h"
+#include "core/TextFileImport.h"
 #include "core/NoteDocument.h"
 #include "core/NoteStore.h"
 #include "core/NoteText.h"
@@ -441,11 +442,11 @@ void MainWindow::buildUi() {
     connect(m_search, &QLineEdit::textChanged, this, [this] { refreshTree(); });
 
     m_tree = new NoteTree;
-    m_tree->viewport()->setAutoFillBackground(false);
-    m_tree->setAutoFillBackground(false);
+    m_tree->setBackgroundColor(kSidebarBackground);
     connect(m_tree, &NoteTree::noteSelected, this, &MainWindow::loadNote);
     connect(m_tree, &NoteTree::menuRequested, this, &MainWindow::showRowMenu);
     connect(m_tree, &NoteTree::newNoteRequested, this, [this](const QString& folderId) { newNote(folderId); });
+    connect(m_tree, &NoteTree::noteDropped, this, &MainWindow::dropNote);
     // Delete in the tree moves the selected note to Recently Deleted.
     auto* deleteKey = new QAction(m_tree);
     deleteKey->setShortcut(QKeySequence::Delete);
@@ -492,6 +493,7 @@ void MainWindow::buildUi() {
     statusBar()->setSizeGripEnabled(false);
 
     connect(m_editor, &NoteEditor::edited, this, &MainWindow::onEdited);
+    connect(m_editor, &NoteEditor::textFilesDropped, this, &MainWindow::importTextFiles);
     m_tree->setFocus(); // not the search field: its focus ring would be the first thing the user sees
 }
 
@@ -499,14 +501,18 @@ void MainWindow::showRowMenu(NoteTree::RowKind kind, const QString& id, const QP
     QMenu menu(this);
     switch (kind) {
     case NoteTree::RowKind::Pinned:
-        return; // the Pinned header has no menu: unpin from a note's own menu
+    case NoteTree::RowKind::Recent:
+        return; // views, not folders: no menu (unpin from a note's own menu)
     case NoteTree::RowKind::Folder:
         if (!id.isEmpty()) {
             menu.addAction(Icons::get(QStringLiteral("square-pen")), tr("New Note"), this, [this, id] { newNote(id); });
             menu.addSeparator();
-            menu.addAction(tr("Rename Folder…"), this, [this, id] { askRenameFolder(id); });
-            menu.addAction(tr("Delete Folder…"), this, [this, id] { askDeleteFolder(id); });
-            menu.addSeparator();
+            // "Notes", the default folder, keeps its name and cannot be deleted (ADR 0012).
+            if (!m_store.isDefaultFolder(id)) {
+                menu.addAction(tr("Rename Folder…"), this, [this, id] { askRenameFolder(id); });
+                menu.addAction(tr("Delete Folder…"), this, [this, id] { askDeleteFolder(id); });
+                menu.addSeparator();
+            }
         }
         menu.addAction(Icons::get(QStringLiteral("folder-plus")), tr("New Folder…"), this, [this] { askNewFolder(); });
         break;
@@ -790,6 +796,81 @@ QString MainWindow::newNote(const QString& folderId) {
 }
 
 // ---------------------------------------------------------------- note and folder actions
+
+bool MainWindow::dropNote(const QString& noteId, NoteTree::RowKind target, const QString& folderId) {
+    saveNow();
+    const NoteSummary* note = summaryOf(noteId);
+    if (!note) {
+        return false;
+    }
+    const bool deleted = note->isDeleted();
+    bool ok = false;
+    switch (target) {
+    case NoteTree::RowKind::Folder:
+        // Out of Recently Deleted or Pinned into a plain folder: recover / unpin first.
+        ok = (!deleted || m_store.restoreNote(noteId)) && (!note->pinned || m_store.setPinned(noteId, false)) &&
+             (note->folderId == folderId || m_store.moveNote(noteId, folderId));
+        if (ok) {
+            m_tree->setFolderExpanded(folderId, true);
+        }
+        break;
+    case NoteTree::RowKind::Pinned:
+        ok = (!deleted || m_store.restoreNote(noteId)) && m_store.setPinned(noteId, true);
+        break;
+    case NoteTree::RowKind::Trash:
+        if (deleted) {
+            return true;
+        }
+        if (noteId == m_currentId) {
+            deleteCurrentNote();
+            return true;
+        }
+        ok = m_store.trashNote(noteId);
+        break;
+    case NoteTree::RowKind::Recent:
+    case NoteTree::RowKind::Note:
+        return false; // not drop targets
+    }
+    qCInfo(lcUi).noquote() << "note" << noteId << "dropped on" << static_cast<int>(target) << folderId
+                           << (ok ? "ok" : "FAILED");
+    refreshNow();
+    return ok;
+}
+
+QStringList MainWindow::importTextFiles(const QStringList& paths) {
+    // Each text file becomes a note in the folder of the open note (ADR 0011); the last one is opened.
+    saveNow();
+    QString folderId = m_tree->selectedFolderId();
+    if (const NoteSummary* current = summaryOf(m_currentId); current && !current->isDeleted()) {
+        folderId = current->folderId;
+    }
+    if (folderId.isEmpty()) {
+        folderId = m_store.defaultFolderId();
+    }
+    QStringList created;
+    for (const QString& path : paths) {
+        const std::optional<NoteContent> content = TextFileImport::noteFromFile(path);
+        if (!content) {
+            continue;
+        }
+        const QString id = m_store.createNote(folderId, *content);
+        if (!id.isEmpty()) {
+            created.append(id);
+        }
+    }
+    qCInfo(lcUi) << "imported" << created.size() << "of" << paths.size() << "text files as notes";
+    if (!created.isEmpty()) {
+        m_tree->setFolderExpanded(folderId, true);
+        refreshNow();
+        openNote(created.last());
+        statusBar()->showMessage(created.size() == 1 ? tr("The text file is now a note.")
+                                                     : tr("%1 text files are now notes.").arg(created.size()),
+                                 kStatusMessageMs);
+    } else {
+        statusBar()->showMessage(tr("The file could not be read as text."), kStatusMessageMs);
+    }
+    return created;
+}
 
 QString MainWindow::createFolder(const QString& name) {
     if (name.trimmed().isEmpty()) {

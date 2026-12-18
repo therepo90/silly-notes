@@ -27,7 +27,8 @@ public:
     void loadHtml(const QString& html);
     void clearNote();
 
-    // What a paste or a drop does with files: pictures inline, videos and other files as cards.
+    // What a paste or a drop does with files: pictures inline, videos and other files as cards, text files become
+    // notes of their own (`textFilesDropped`).
     void insertFiles(const QStringList& paths);
     void insertImageData(const QImage& image);
 
@@ -47,6 +48,8 @@ signals:
     void edited();
     void videoThumbnailReady();
     void zoomChanged(double zoom);
+    // Text files (.txt, .sh, .md, code, text without an extension) pasted or dropped: each becomes a new note.
+    void textFilesDropped(const QStringList& paths);
 
 protected:
     bool canInsertFromMimeData(const QMimeData* source) const override;
@@ -59,7 +62,9 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
 
 private:
-    void insertImageAttachment(const QString& name, const QSize& size, const QString& linkName);
+    void insertImageAttachment(const QString& name, const QSizeF& logicalSize, const QString& linkName);
+    void insertPicture(const QString& originalName, const QSize& pixels);
+    qreal pixelRatio() const;
     void insertVideo(const QString& path);
     void insertFileCard(const QString& path);
     void replaceImage(const QString& oldName, const QString& newName);

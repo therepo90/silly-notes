@@ -5,6 +5,7 @@
 #include <QLocale>
 #include <QPainter>
 #include <QPainterPath>
+#include <QtMath>
 
 namespace {
 
@@ -21,25 +22,28 @@ void drawPlayButton(QPainter& painter, const QPointF& center) {
 
 } // namespace
 
-QImage AttachmentCard::video(const QImage& frame, const QString& fileName) {
-    QImage card(kVideoWidth, kVideoHeight, QImage::Format_ARGB32_Premultiplied);
-    card.fill(Qt::transparent);
+QImage AttachmentCard::video(const QImage& frame, const QString& fileName, qreal pixelRatio) {
+    QImage card = canvas(QSize(kVideoWidth, kVideoHeight), pixelRatio);
+    const QRect area(0, 0, kVideoWidth, kVideoHeight); // logical pixels; the painter maps them to the device ratio
     QPainter painter(&card);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
     QPainterPath clip;
-    clip.addRoundedRect(QRectF(card.rect()), kRadius, kRadius);
+    clip.addRoundedRect(QRectF(area), kRadius, kRadius);
     painter.setClipPath(clip);
-    painter.fillRect(card.rect(), QColor(0x2B, 0x2B, 0x2E));
+    painter.fillRect(area, QColor(0x2B, 0x2B, 0x2E));
     if (!frame.isNull()) {
-        // Fill the card, cropping what does not fit (like a video thumbnail in Notes).
-        const QImage scaled = frame.scaled(card.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-        painter.drawImage(QPoint((card.width() - scaled.width()) / 2, (card.height() - scaled.height()) / 2), scaled);
+        // Fill the card, cropping what does not fit (like a video thumbnail in Notes), scaled once to the device
+        // pixels so it stays sharp.
+        QImage scaled = frame.scaled(card.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        scaled.setDevicePixelRatio(pixelRatio);
+        const QSizeF logical = scaled.deviceIndependentSize();
+        painter.drawImage(QPointF((area.width() - logical.width()) / 2, (area.height() - logical.height()) / 2), scaled);
     }
-    drawPlayButton(painter, QPointF(card.width() / 2.0, card.height() / 2.0 - 10));
+    drawPlayButton(painter, QPointF(area.width() / 2.0, area.height() / 2.0 - 10));
 
-    const QRect bar(0, card.height() - 36, card.width(), 36);
+    const QRect bar(0, area.height() - 36, area.width(), 36);
     painter.fillRect(bar, QColor(0, 0, 0, 150));
     QFont font = painter.font();
     font.setPointSizeF(10);
@@ -50,14 +54,14 @@ QImage AttachmentCard::video(const QImage& frame, const QString& fileName) {
     return card;
 }
 
-QImage AttachmentCard::file(const QString& fileName, qint64 sizeBytes) {
-    QImage card(kFileWidth, kFileHeight, QImage::Format_ARGB32_Premultiplied);
-    card.fill(Qt::transparent);
+QImage AttachmentCard::file(const QString& fileName, qint64 sizeBytes, qreal pixelRatio) {
+    QImage card = canvas(QSize(kFileWidth, kFileHeight), pixelRatio);
+    const QRect area(0, 0, kFileWidth, kFileHeight);
     QPainter painter(&card);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(QColor(0xD0, 0xD0, 0xD0));
     painter.setBrush(QColor(0xF6, 0xF6, 0xF6));
-    painter.drawRoundedRect(QRectF(card.rect()).adjusted(0.5, 0.5, -0.5, -0.5), kRadius, kRadius);
+    painter.drawRoundedRect(QRectF(area).adjusted(0.5, 0.5, -0.5, -0.5), kRadius, kRadius);
 
     // A sheet with a folded corner and the extension on it.
     const QRectF sheet(14, 10, 34, 44);
@@ -84,15 +88,24 @@ QImage AttachmentCard::file(const QString& fileName, qint64 sizeBytes) {
     font.setBold(true);
     painter.setFont(font);
     painter.setPen(QColor(0x1D, 0x1D, 0x1F));
-    const QRect text(60, 10, card.width() - 72, 22);
+    const QRect text(60, 10, area.width() - 72, 22);
     painter.drawText(text, Qt::AlignLeft | Qt::AlignVCenter,
                      QFontMetrics(font).elidedText(fileName, Qt::ElideMiddle, text.width()));
     font.setBold(false);
     font.setPointSizeF(9);
     painter.setFont(font);
     painter.setPen(QColor(0x8A, 0x8A, 0x8E));
-    painter.drawText(QRect(60, 32, card.width() - 72, 20), Qt::AlignLeft | Qt::AlignVCenter, sizeText(sizeBytes));
+    painter.drawText(QRect(60, 32, area.width() - 72, 20), Qt::AlignLeft | Qt::AlignVCenter, sizeText(sizeBytes));
     return card;
+}
+
+QImage AttachmentCard::canvas(const QSize& logicalSize, qreal pixelRatio) {
+    const qreal ratio = pixelRatio > 0 ? pixelRatio : 1.0;
+    QImage image(qCeil(logicalSize.width() * ratio), qCeil(logicalSize.height() * ratio),
+                 QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(ratio);
+    image.fill(Qt::transparent);
+    return image;
 }
 
 QString AttachmentCard::sizeText(qint64 sizeBytes) {

@@ -40,6 +40,7 @@ add_library(sillynotes_core STATIC
     src/core/NoteStore.cpp
     src/core/NoteText.cpp
     src/core/PdfExporter.cpp
+    src/core/TextFileImport.cpp
     src/core/VideoThumbnailer.cpp
 )
 target_include_directories(sillynotes_core PUBLIC src)
@@ -122,6 +123,7 @@ sillynotes_add_test(NoteDocumentTest src/core/NoteDocument.test.cpp)
 sillynotes_add_test(NoteStoreTest src/core/NoteStore.test.cpp)
 sillynotes_add_test(NoteTextTest src/core/NoteText.test.cpp)
 sillynotes_add_test(PdfExporterTest src/core/PdfExporter.test.cpp)
+sillynotes_add_test(TextFileImportTest src/core/TextFileImport.test.cpp)
 sillynotes_add_test(AboutDialogTest src/ui/AboutDialog.test.cpp)
 sillynotes_add_test(AppIconTest src/ui/AppIcon.test.cpp)
 sillynotes_add_test(InterfaceZoomTest src/ui/InterfaceZoom.test.cpp)

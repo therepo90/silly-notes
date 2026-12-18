@@ -2,7 +2,26 @@
 
 All notable changes to SillyNotes. Format: [Keep a Changelog](https://keepachangelog.com), newest first.
 
-## 2026-12-19 – fix: embed the SillyNotes icon in the .exe
+## 2026-12-19 – feat: dragging notes, Recent, Notes folder, sharp pictures, text files as notes (ADR 0011, 0012)
+
+### Added
+
+- Text files (.txt, .sh, .md, code, files without an extension) pasted or dropped into a note become new notes of
+  their own, titled with the file name, instead of file cards.
+- Drag a note in the list onto another folder to move it, onto Pinned to pin it, or onto Recently Deleted.
+- Recent: the five notes you edited last, under Pinned.
+
+### Changed
+
+- The default folder is called "Notes" again (it was "Recent"); it cannot be renamed or deleted.
+
+### Fixed
+
+- Pasted pictures and the video and file cards are sharp on scaled screens (they were blurry at 141 %). Very wide
+  pictures show a sharp copy; double-click still opens the full original.
+- No more white flicker when opening a folder or after changes in the list.
+
+## 2026-12-19 – 5358192 fix: embed the SillyNotes icon in the .exe
 
 ### Fixed
 

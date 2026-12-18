@@ -1,6 +1,6 @@
 # 0007. Native title bar and a folder tree instead of a note list
 
-- Status: Accepted, Amended by 0008
+- Status: Accepted, Amended by 0008, 0012
 - Date: 2026-12-18
 - Amends: 0006
 

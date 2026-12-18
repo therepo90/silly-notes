@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/NoteDocument.h"
 #include "ui/UiModels.h"
 
 #include <QTextCursor>
@@ -10,10 +11,10 @@ class QTextEdit;
 // undo step.
 class EditorFormatting final {
 public:
-    static constexpr qreal kTitlePointSize = 22.0;
+    static constexpr qreal kTitlePointSize = NoteDocument::kTitlePointSize;
     static constexpr qreal kHeadingPointSize = 17.0;
     static constexpr qreal kSubheadingPointSize = 14.0;
-    static constexpr qreal kMonospacedPointSize = 10.0;
+    static constexpr qreal kMonospacedPointSize = NoteDocument::kCodePointSize;
     static constexpr qreal kMinPointSize = 7.0;
     static constexpr qreal kMaxPointSize = 72.0;
     static constexpr int kTableColumns = 3;

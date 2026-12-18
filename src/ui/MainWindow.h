@@ -47,6 +47,11 @@ public:
     // Saves the open note now if it has unsaved edits; false when the database refused the write.
     bool saveNow();
     QString createFolder(const QString& name);
+    // A note dragged in the tree onto a folder (moves it; recovers or unpins it on the way), Pinned or Recently
+    // Deleted. False when the store refused.
+    bool dropNote(const QString& noteId, NoteTree::RowKind target, const QString& folderId);
+    // Text files dropped or pasted into the editor: one new note each; returns their ids.
+    QStringList importTextFiles(const QStringList& paths);
     void setSearchText(const QString& text);
     void moveCurrentNote(const QString& folderId);
     void togglePinCurrentNote();

@@ -159,6 +159,80 @@ private slots:
         QVERIFY(main->visibleNoteIds().contains(shopping));
     }
 
+    void textFilesBecomeNotesInTheOpenFolder() {
+        const QString trips = m_store->createFolder(QStringLiteral("Trips"));
+        NoteContent content;
+        content.plainText = QStringLiteral("Lisbon");
+        content.title = content.plainText;
+        const QString lisbon = m_store->createNote(trips, content);
+        const QString path = m_dir->filePath(QStringLiteral("itinerary.txt"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("Day 1: Belem\nDay 2: Sintra\n");
+        file.close();
+        auto main = window(*m_store);
+        main->openNote(lisbon);
+
+        const QStringList created = main->importTextFiles({path});
+
+        QCOMPARE(created.size(), 1);
+        const Note note = *m_store->note(created.first());
+        QCOMPARE(note.summary.title, QStringLiteral("itinerary.txt"));
+        QCOMPARE(note.summary.folderId, trips);
+        QVERIFY(note.summary.plainText.contains(QStringLiteral("Day 2: Sintra")));
+        QCOMPARE(main->currentNoteId(), created.first());
+    }
+
+    void droppingANoteOnAFolderMovesIt() {
+        const QString trips = m_store->createFolder(QStringLiteral("Trips"));
+        const QString note = noteWith(*m_store, QStringLiteral("Lisbon"));
+        auto main = window(*m_store);
+
+        QVERIFY(main->dropNote(note, NoteTree::RowKind::Folder, trips));
+
+        QCOMPARE(m_store->note(note)->summary.folderId, trips);
+    }
+
+    void droppingOnPinnedPinsAndOnAFolderUnpins() {
+        const QString note = noteWith(*m_store, QStringLiteral("Plan"));
+        auto main = window(*m_store);
+
+        QVERIFY(main->dropNote(note, NoteTree::RowKind::Pinned, {}));
+        QVERIFY(m_store->note(note)->summary.pinned);
+        QVERIFY(main->dropNote(note, NoteTree::RowKind::Folder, m_store->defaultFolderId()));
+
+        QVERIFY(!m_store->note(note)->summary.pinned);
+    }
+
+    void droppingOnRecentlyDeletedTrashesAndBackRecovers() {
+        const QString keep = noteWith(*m_store, QStringLiteral("Keep"));
+        const QString drop = noteWith(*m_store, QStringLiteral("Drop"));
+        auto main = window(*m_store);
+        main->openNote(keep);
+
+        QVERIFY(main->dropNote(drop, NoteTree::RowKind::Trash, {}));
+        QVERIFY(m_store->note(drop)->summary.isDeleted());
+        QCOMPARE(main->currentNoteId(), keep); // the open note stays open
+        QVERIFY(main->dropNote(drop, NoteTree::RowKind::Folder, m_store->defaultFolderId()));
+
+        QVERIFY(!m_store->note(drop)->summary.isDeleted());
+    }
+
+    void recentListsTheLastEditedNotes() {
+        QStringList ids;
+        for (int i = 0; i < NoteTree::kRecentCount + 2; ++i) {
+            ids.append(noteWith(*m_store, QStringLiteral("Note %1").arg(i)));
+            QTest::qWait(2); // distinct modification times
+        }
+        auto main = window(*m_store);
+
+        const QStringList recent = main->tree()->recentNoteIds();
+
+        QCOMPARE(recent.size(), NoteTree::kRecentCount);
+        QCOMPARE(recent.first(), ids.last()); // newest first
+        QCOMPARE(main->visibleNoteIds().size(), ids.size()); // Recent repeats notes; they are listed once
+    }
+
     void newNoteGoesToSelectedFolder() {
         auto main = window(*m_store);
         const QString trips = main->createFolder(QStringLiteral("Trips"));

@@ -31,7 +31,9 @@ public:
     QString databasePath() const { return m_path; }
 
     QList<Folder> folders() const;
+    // The first folder, "Notes": new notes without a folder go there; it cannot be renamed or deleted.
     QString defaultFolderId() const;
+    bool isDefaultFolder(const QString& id) const;
     QString createFolder(const QString& name);
     bool renameFolder(const QString& id, const QString& name);
     // Moves the folder's notes to Recently Deleted, then removes the folder.

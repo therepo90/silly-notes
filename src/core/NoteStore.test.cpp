@@ -38,34 +38,47 @@ private slots:
 
         const QList<Folder> folders = store.folders();
         QCOMPARE(folders.size(), 1);
-        QCOMPARE(folders.first().name, QStringLiteral("Recent"));
+        QCOMPARE(folders.first().name, QStringLiteral("Notes"));
     }
 
-    void renamesOldDefaultFolderToRecent() {
+    void renamesSchema2DefaultFolderBackToNotes() {
         {
-            // A database from schema 1: default folder "Notes", and a folder of the user's also called "Notes".
-            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("v1"));
+            // A schema-2 database: default folder "Recent", and a folder of the user's also called "Recent".
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("v2"));
             db.setDatabaseName(dbPath());
             QVERIFY(db.open());
             QSqlQuery query(db);
             QVERIFY(query.exec(QStringLiteral("CREATE TABLE folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, "
                                               "position INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)")));
-            QVERIFY(query.exec(QStringLiteral("INSERT INTO folders VALUES ('a', 'Notes', 0, 1), ('b', 'Notes', 1, 2)")));
-            QVERIFY(query.exec(QStringLiteral("PRAGMA user_version=1")));
+            QVERIFY(query.exec(QStringLiteral("INSERT INTO folders VALUES ('a', 'Recent', 0, 1), ('b', 'Recent', 1, 2)")));
+            QVERIFY(query.exec(QStringLiteral("PRAGMA user_version=2")));
             query.finish();
             db.close();
         }
-        QSqlDatabase::removeDatabase(QStringLiteral("v1"));
+        QSqlDatabase::removeDatabase(QStringLiteral("v2"));
         NoteStore store(dbPath());
 
         QVERIFY(store.open());
 
         const QList<Folder> folders = store.folders();
         QCOMPARE(folders.size(), 2);
-        QCOMPARE(folders.at(0).name, QStringLiteral("Recent"));
-        QCOMPARE(folders.at(1).name, QStringLiteral("Notes"));
+        QCOMPARE(folders.at(0).name, QStringLiteral("Notes"));
+        QCOMPARE(folders.at(1).name, QStringLiteral("Recent"));
     }
 
+    void defaultFolderCannotBeRenamedOrDeleted() {
+        NoteStore store(dbPath());
+        QVERIFY(store.open());
+        const QString notes = store.defaultFolderId();
+        const QString other = store.createFolder(QStringLiteral("Other"));
+
+        QVERIFY(!store.renameFolder(notes, QStringLiteral("Mine")));
+        QVERIFY(!store.deleteFolder(notes));
+
+        QCOMPARE(store.folders().first().name, QStringLiteral("Notes"));
+        QVERIFY(store.renameFolder(other, QStringLiteral("Renamed")));
+        QVERIFY(store.deleteFolder(other));
+    }
     void keepsDefaultFolderSingleWhenOpenedTwice() {
         NoteStore first(dbPath());
         NoteStore second(dbPath());

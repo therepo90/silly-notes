@@ -14,7 +14,7 @@ owner rejected MIT; never add an open-source license or license headers that gra
 - Every commit updates [CHANGELOG.md](CHANGELOG.md) in the same commit; uncommitted work goes under `## Unreleased`.
 - **Keep it very simple.** The owner rejected: a custom title bar (wants the system's own), a note list with date
   sections ("Today", "Previous 7 Days"), tags in the sidebar, "On My Computer", a "New Folder" button, a "…" menu
-  button instead of a menu bar, a table button, a dropdown behind "T", icon-only "Share", the Inter font ("boring"), Nunito ("blurry"; wants a standard font), a folder called "Notes" (it is "Recent"), Google Keep, Copy as Text, New Window, Format and
+  button instead of a menu bar, a table button, a dropdown behind "T", icon-only "Share", the Inter font ("boring"), Nunito ("blurry"; wants a standard font), "Recent" as the name of the default folder (it is "Notes" again; Recent is a view, ADR 0012), Google Keep, Copy as Text, New Window, Format and
   Note menus (ADR 0009). The owner confirmed: PDF export and Ctrl+V pasting work. Font: Segoe UI (system).
   Toolbar now: New Note, T + text size, lists, attach, "Share" (ADR 0008); the rest is in the menu bar. The left
   column works like Claude Code's session list (ADR 0007). Show a screenshot before larger UI changes.
@@ -94,6 +94,13 @@ Tests: Qt Test next to the code (`X.test.cpp`, `MainWindow.integration.test.cpp`
   by changing fonts in the document (that would change the note and its PDF).
 - Interface size: a scaled copy of the Qlementine theme (`InterfaceZoom`); sizes SillyNotes sets itself must follow
   `InterfaceZoom::changed` (see `MainWindow::applyInterfaceScale`).
+- Tree (ADR 0012): the default folder "Notes" can never be renamed or deleted (store and menu); "Recent" is a view of
+  the last edited notes, not a folder. Notes are dragged with the `NoteTree::kNoteMimeType` payload; drops go through
+  `MainWindow::dropNote`, the tree never moves its own rows. Keep `setAnimated(false)` and the grey palette: the expand
+  animation and white bases were the "white flicker" the owner reported.
+- Anything SillyNotes draws or inserts as a picture must respect the screen's `devicePixelRatio` (ADR 0011): the owner
+  has 141 % scaling, and 1:1 logical pixels looked blurry. Pictures: logical size = pixels ÷ ratio; cards are drawn at
+  the ratio. Text files pasted/dropped become notes (`TextFileImport`), not cards.
 
 ## State (2026-12-18)
 

@@ -15,12 +15,13 @@
 
 ## Features
 
-- **Folders and notes in one tree** – folders fold open and closed, pinned notes sit on top, deleted notes wait in
-  *Recently Deleted* until you recover them or delete them for good.
+- **Folders and notes in one tree** – folders fold open and closed, pinned notes sit on top, *Recent* shows the
+  notes you edited last, and deleted notes wait in *Recently Deleted* until you recover them or delete them for good.
+  Drag a note onto another folder to move it.
 - **Simple rich text** – titles and headings, text size, bulleted and numbered lists, checklists you tick with a
   click, tables, and code blocks with syntax colours.
 - **Paste anything** – pictures, videos (shown with a frame of the video) and files go into a note with Ctrl+V or by
-  dragging them in; double-click to open them.
+  dragging them in; double-click to open them. Text files (.txt, .md, scripts, code) become notes of their own.
 - **Search** across all notes as you type.
 - **Share as PDF** – one click on *Share* writes the note to a PDF with its pictures.
 - **Saves as you type** – no save button; empty new notes disappear when you leave them.

@@ -2,11 +2,18 @@
 
 #include "ui/Theme.h"
 
+#include <QApplication>
 #include <QContextMenuEvent>
+#include <QDrag>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QHeaderView>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScrollBar>
 
 #include <algorithm>
 
@@ -21,10 +28,12 @@ constexpr int kNoteIndent = 14;
 constexpr int kButtonSize = 22;
 constexpr auto kTrashKey = "trash";
 constexpr auto kPinnedKey = "pinned";
+constexpr auto kRecentKey = "recent";
 
 const QColor kHeaderText(0x80, 0x80, 0x85);
 const QColor kRowSelected(0xE4, 0xE4, 0xE7);
 const QColor kRowHovered(0xEE, 0xEE, 0xF0);
+const QColor kDropTarget(0xFB, 0xE6, 0x9E); // the accent, light: "drop here"
 
 bool matches(const NoteSummary& note, const QString& query) {
     return note.title.contains(query, Qt::CaseInsensitive) || note.plainText.contains(query, Qt::CaseInsensitive);
@@ -69,9 +78,18 @@ NoteTree::NoteTree(QWidget* parent) : QTreeWidget(parent) {
     setFrameShape(QFrame::NoFrame);
     setMouseTracking(true);
     setExpandsOnDoubleClick(false);
+    // The expand animation paints the rows on the view's own (white) background first: that was the white flicker.
+    setAnimated(false);
     setSelectionMode(QAbstractItemView::SingleSelection);
     setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     setFocusPolicy(Qt::StrongFocus);
+    // Drag and drop of notes onto folders; the store moves them, the tree never moves its own rows.
+    setDragEnabled(true);
+    setAcceptDrops(true);
+    viewport()->setAcceptDrops(true);
+    setDragDropMode(QAbstractItemView::DragDrop);
+    setDefaultDropAction(Qt::MoveAction);
+    setDropIndicatorShown(false);
     m_collapsed.insert(QString::fromLatin1(kTrashKey));
 
     connect(this, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* current) {
@@ -81,12 +99,12 @@ NoteTree::NoteTree(QWidget* parent) : QTreeWidget(parent) {
     });
     connect(this, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) {
         if (!m_rebuilding) {
-            m_collapsed.remove(folderKey(item));
+            m_collapsed.remove(sectionKey(item));
         }
     });
     connect(this, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) {
         if (!m_rebuilding) {
-            m_collapsed.insert(folderKey(item));
+            m_collapsed.insert(sectionKey(item));
         }
     });
 }
@@ -99,15 +117,18 @@ QString NoteTree::idOf(const QTreeWidgetItem* item) {
     return item->data(0, kIdRole).toString();
 }
 
-QString NoteTree::folderKey(const QTreeWidgetItem* item) const {
+QString NoteTree::sectionKey(const QTreeWidgetItem* item) const {
     switch (kindOf(item)) {
     case RowKind::Trash:
         return QString::fromLatin1(kTrashKey);
     case RowKind::Pinned:
         return QString::fromLatin1(kPinnedKey);
+    case RowKind::Recent:
+        return QString::fromLatin1(kRecentKey);
     case RowKind::Folder:
-    case RowKind::Note:
         return idOf(item);
+    case RowKind::Note:
+        return item->parent() ? sectionKey(item->parent()) : QString();
     }
     return idOf(item);
 }
@@ -116,10 +137,42 @@ QString NoteTree::titleOf(const NoteSummary& note) {
     return note.title.isEmpty() ? QStringLiteral("New Note") : note.title;
 }
 
+void NoteTree::setBackgroundColor(const QColor& color) {
+    m_background = color;
+    applyColors();
+}
+
+void NoteTree::applyColors() {
+    if (!m_background.isValid()) {
+        return;
+    }
+    // Wherever Qt fills the view itself (empty space, a repaint before the rows), it uses the sidebar's grey.
+    QPalette colors = palette();
+    for (const QPalette::ColorRole role : {QPalette::Base, QPalette::AlternateBase, QPalette::Window}) {
+        colors.setColor(role, m_background);
+    }
+    setPalette(colors);
+    viewport()->setPalette(colors);
+    viewport()->setAutoFillBackground(true);
+}
+
+bool NoteTree::event(QEvent* event) {
+    const bool handled = QTreeWidget::event(event);
+    // The style sets its own palette when it polishes the widget; ours goes on top of it.
+    if (event->type() == QEvent::Polish || event->type() == QEvent::StyleChange) {
+        applyColors();
+    }
+    return handled;
+}
+
 void NoteTree::rebuild(const QList<Folder>& folders, const QList<NoteSummary>& notes, const QString& query) {
     const QString selected = selectedNoteId();
-    const QString selectedFolder = currentItem() && kindOf(currentItem()) != RowKind::Note ? idOf(currentItem())
+    const QString selectedSection = currentItem() ? sectionKey(currentItem()) : QString();
+    const QString selectedHeader = currentItem() && kindOf(currentItem()) != RowKind::Note ? sectionKey(currentItem())
                                                                                           : QString();
+    const int scroll = verticalScrollBar()->value();
+    // One repaint at the end instead of an empty tree and then the rows (another source of flicker).
+    setUpdatesEnabled(false);
     m_rebuilding = true;
     clear();
 
@@ -128,87 +181,121 @@ void NoteTree::rebuild(const QList<Folder>& folders, const QList<NoteSummary>& n
         if (a.isDeleted() || b.isDeleted()) {
             return a.deletedAt > b.deletedAt;
         }
-        if (a.pinned != b.pinned) {
-            return a.pinned;
-        }
         return a.modified > b.modified;
     });
 
     const bool searching = !query.isEmpty();
-    const auto addRow = [](QTreeWidgetItem* parent, RowKind kind, const QString& id, const QString& text, int height) {
-        auto* item = new QTreeWidgetItem(parent, {text});
+    const auto addSection = [this](RowKind kind, const QString& id, const QString& text, bool dropTarget) {
+        auto* item = new QTreeWidgetItem(this, {text});
         item->setData(0, kKindRole, static_cast<int>(kind));
         item->setData(0, kIdRole, id);
-        item->setSizeHint(0, QSize(0, height));
+        item->setSizeHint(0, QSize(0, px(kHeaderHeight)));
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | (dropTarget ? Qt::ItemIsDropEnabled : Qt::NoItemFlags));
         return item;
+    };
+    const auto addNote = [this](QTreeWidgetItem* section, const NoteSummary& note) {
+        auto* item = new QTreeWidgetItem(section, {titleOf(note)});
+        item->setData(0, kKindRole, static_cast<int>(RowKind::Note));
+        item->setData(0, kIdRole, note.id);
+        item->setSizeHint(0, QSize(0, px(kNoteHeight)));
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
+    };
+    const auto finish = [this, searching](QTreeWidgetItem* section, const QString& key, bool hideWhenEmpty) {
+        section->setHidden(hideWhenEmpty && section->childCount() == 0);
+        section->setExpanded(searching || !m_collapsed.contains(key));
     };
 
     // Pinned notes from every folder, on top; they are not listed again in their folder.
-    auto* pinned = new QTreeWidgetItem(this, {QStringLiteral("Pinned")});
-    pinned->setData(0, kKindRole, static_cast<int>(RowKind::Pinned));
-    pinned->setSizeHint(0, QSize(0, px(kHeaderHeight)));
+    QTreeWidgetItem* pinned = addSection(RowKind::Pinned, {}, QStringLiteral("Pinned"), true);
     for (const NoteSummary& note : std::as_const(sorted)) {
         if (!note.isDeleted() && note.pinned && (!searching || matches(note, query))) {
-            addRow(pinned, RowKind::Note, note.id, titleOf(note), px(kNoteHeight));
+            addNote(pinned, note);
         }
     }
-    pinned->setHidden(pinned->childCount() == 0);
-    pinned->setExpanded(searching || !m_collapsed.contains(QString::fromLatin1(kPinnedKey)));
+    finish(pinned, QString::fromLatin1(kPinnedKey), true);
+
+    // Recent: the last edited notes wherever they are (a view; they stay in their folders too).
+    if (!searching) {
+        QTreeWidgetItem* recent = addSection(RowKind::Recent, {}, QStringLiteral("Recent"), false);
+        for (const NoteSummary& note : std::as_const(sorted)) {
+            if (recent->childCount() == kRecentCount) {
+                break;
+            }
+            if (!note.isDeleted()) {
+                addNote(recent, note);
+            }
+        }
+        finish(recent, QString::fromLatin1(kRecentKey), true);
+    }
 
     for (const Folder& folder : folders) {
-        auto* header = new QTreeWidgetItem(this, {folder.name});
-        header->setData(0, kKindRole, static_cast<int>(RowKind::Folder));
-        header->setData(0, kIdRole, folder.id);
-        header->setSizeHint(0, QSize(0, px(kHeaderHeight)));
+        QTreeWidgetItem* section = addSection(RowKind::Folder, folder.id, folder.name, true);
         for (const NoteSummary& note : std::as_const(sorted)) {
             if (!note.isDeleted() && !note.pinned && note.folderId == folder.id &&
                 (!searching || matches(note, query))) {
-                addRow(header, RowKind::Note, note.id, titleOf(note), px(kNoteHeight));
+                addNote(section, note);
             }
         }
-        header->setHidden(searching && header->childCount() == 0);
-        header->setExpanded(searching || !m_collapsed.contains(folder.id));
+        finish(section, folder.id, searching);
     }
 
     if (!searching) {
-        auto* trash = new QTreeWidgetItem(this, {QStringLiteral("Recently Deleted")});
-        trash->setData(0, kKindRole, static_cast<int>(RowKind::Trash));
-        trash->setSizeHint(0, QSize(0, px(kHeaderHeight)));
+        QTreeWidgetItem* trash = addSection(RowKind::Trash, {}, QStringLiteral("Recently Deleted"), true);
         for (const NoteSummary& note : std::as_const(sorted)) {
             if (note.isDeleted()) {
-                addRow(trash, RowKind::Note, note.id, titleOf(note), px(kNoteHeight));
+                addNote(trash, note);
             }
         }
-        trash->setExpanded(!m_collapsed.contains(QString::fromLatin1(kTrashKey)));
+        finish(trash, QString::fromLatin1(kTrashKey), false);
     }
 
-    if (QTreeWidgetItem* item = noteItem(selected)) {
+    // The same row as before: a note shown twice (Recent and its folder) stays selected where it was clicked.
+    if (QTreeWidgetItem* item = noteItem(selected, selectedSection)) {
         setCurrentItem(item);
-    } else if (!selectedFolder.isEmpty()) {
+    } else if (!selectedHeader.isEmpty()) {
         for (int i = 0; i < topLevelItemCount(); ++i) {
-            if (idOf(topLevelItem(i)) == selectedFolder) {
+            if (sectionKey(topLevelItem(i)) == selectedHeader) {
                 setCurrentItem(topLevelItem(i));
             }
         }
     }
+    verticalScrollBar()->setValue(scroll);
     m_rebuilding = false;
+    setUpdatesEnabled(true);
 }
 
-QTreeWidgetItem* NoteTree::noteItem(const QString& id) const {
+QTreeWidgetItem* NoteTree::noteItem(const QString& id, const QString& preferredSection) const {
     if (id.isEmpty()) {
         return nullptr;
     }
+    QTreeWidgetItem* first = nullptr;
     for (QTreeWidgetItemIterator it(const_cast<NoteTree*>(this)); *it; ++it) {
-        if (kindOf(*it) == RowKind::Note && idOf(*it) == id) {
+        if (kindOf(*it) != RowKind::Note || idOf(*it) != id) {
+            continue;
+        }
+        if (preferredSection.isEmpty() || sectionKey(*it) == preferredSection) {
             return *it;
         }
+        if (!first) {
+            first = *it;
+        }
     }
-    return nullptr;
+    return first;
 }
 
 void NoteTree::selectNote(const QString& id) {
-    QTreeWidgetItem* item = noteItem(id);
-    if (!item || currentItem() == item) {
+    if (QTreeWidgetItem* current = currentItem(); current && kindOf(current) == RowKind::Note && idOf(current) == id) {
+        return; // already selected, maybe in Recent: do not jump to the folder's row
+    }
+    // Prefer the note's place in its folder (or Pinned) over its copy in Recent.
+    QTreeWidgetItem* item = nullptr;
+    for (QTreeWidgetItemIterator it(this); *it; ++it) {
+        if (kindOf(*it) == RowKind::Note && idOf(*it) == id &&
+            (!item || kindOf(item->parent()) == RowKind::Recent)) {
+            item = *it;
+        }
+    }
+    if (!item) {
         return;
     }
     const bool wasRebuilding = m_rebuilding;
@@ -234,42 +321,58 @@ QString NoteTree::selectedFolderId() const {
     if (kindOf(item) == RowKind::Note) {
         item = item->parent();
     }
-    // A pinned note belongs to a folder that is not its parent row here: new notes then go to the default folder.
+    // A pinned or recent note belongs to a folder that is not its parent row here: new notes then go to the default.
     return item && kindOf(item) == RowKind::Folder ? idOf(item) : QString();
 }
+
+namespace {
+
+QStringList childIds(const QTreeWidgetItem* section) {
+    QStringList ids;
+    for (int j = 0; j < section->childCount(); ++j) {
+        ids.append(section->child(j)->data(0, kIdRole).toString());
+    }
+    return ids;
+}
+
+} // namespace
 
 QStringList NoteTree::noteIds(bool inTrash) const {
     QStringList ids;
     for (int i = 0; i < topLevelItemCount(); ++i) {
-        const QTreeWidgetItem* group = topLevelItem(i);
-        if ((kindOf(group) == RowKind::Trash) != inTrash || group->isHidden()) {
+        const QTreeWidgetItem* section = topLevelItem(i);
+        const RowKind kind = kindOf(section);
+        if (kind == RowKind::Recent || (kind == RowKind::Trash) != inTrash || section->isHidden()) {
             continue;
         }
-        for (int j = 0; j < group->childCount(); ++j) {
-            ids.append(idOf(group->child(j)));
-        }
+        ids.append(childIds(section));
     }
     return ids;
 }
 
 QStringList NoteTree::pinnedNoteIds() const {
-    QStringList ids;
     for (int i = 0; i < topLevelItemCount(); ++i) {
-        const QTreeWidgetItem* group = topLevelItem(i);
-        if (kindOf(group) == RowKind::Pinned && !group->isHidden()) {
-            for (int j = 0; j < group->childCount(); ++j) {
-                ids.append(idOf(group->child(j)));
-            }
+        if (kindOf(topLevelItem(i)) == RowKind::Pinned && !topLevelItem(i)->isHidden()) {
+            return childIds(topLevelItem(i));
         }
     }
-    return ids;
+    return {};
+}
+
+QStringList NoteTree::recentNoteIds() const {
+    for (int i = 0; i < topLevelItemCount(); ++i) {
+        if (kindOf(topLevelItem(i)) == RowKind::Recent && !topLevelItem(i)->isHidden()) {
+            return childIds(topLevelItem(i));
+        }
+    }
+    return {};
 }
 
 void NoteTree::setFolderExpanded(const QString& folderId, bool expanded) {
     for (int i = 0; i < topLevelItemCount(); ++i) {
-        QTreeWidgetItem* group = topLevelItem(i);
-        if (folderKey(group) == folderId || (folderId.isEmpty() && kindOf(group) == RowKind::Trash)) {
-            group->setExpanded(expanded);
+        QTreeWidgetItem* section = topLevelItem(i);
+        if (sectionKey(section) == folderId || (folderId.isEmpty() && kindOf(section) == RowKind::Trash)) {
+            section->setExpanded(expanded);
         }
     }
 }
@@ -323,6 +426,11 @@ void NoteTree::drawRow(QPainter* painter, const QStyleOptionViewItem& option, co
             drawDots(*painter, moreRect(row));
         }
     } else {
+        if (m_dropTarget == index) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(kDropTarget);
+            painter->drawRoundedRect(QRectF(row), 8, 8);
+        }
         font.setBold(true);
         painter->setFont(font);
         painter->setPen(kHeaderText);
@@ -333,7 +441,8 @@ void NoteTree::drawRow(QPainter* painter, const QStyleOptionViewItem& option, co
         painter->setPen(QPen(kHeaderText, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         const int chevronX = text.left() + metrics.horizontalAdvance(label) + 10;
         drawChevron(*painter, QPointF(chevronX, text.center().y() + 1), item->isExpanded());
-        if ((hovered || selected) && kind != RowKind::Pinned) {
+        const bool hasMenu = kind == RowKind::Folder || kind == RowKind::Trash;
+        if ((hovered || selected) && hasMenu) {
             painter->setPen(QPen(Theme::kSecondaryText, 1.4, Qt::SolidLine, Qt::RoundCap));
             drawDots(*painter, moreRect(row));
             if (kind == RowKind::Folder) {
@@ -353,7 +462,8 @@ void NoteTree::mousePressEvent(QMouseEvent* event) {
     const QRect row = visualItemRect(item).adjusted(6, 1, -6, -1);
     const QPoint pos = event->position().toPoint();
     const RowKind kind = kindOf(item);
-    if (moreRect(row).contains(pos) && kind != RowKind::Pinned) {
+    const bool hasMenu = kind == RowKind::Folder || kind == RowKind::Trash || kind == RowKind::Note;
+    if (hasMenu && moreRect(row).contains(pos)) {
         setCurrentItem(item);
         emit menuRequested(kind, idOf(item), viewport()->mapToGlobal(moreRect(row).bottomLeft()));
         return;
@@ -367,7 +477,7 @@ void NoteTree::mousePressEvent(QMouseEvent* event) {
         item->setExpanded(!item->isExpanded()); // a header folds open and closed on a click
         return;
     }
-    QTreeWidget::mousePressEvent(event);
+    QTreeWidget::mousePressEvent(event); // selects the note; a drag starts from here
 }
 
 void NoteTree::mouseMoveEvent(QMouseEvent* event) {
@@ -394,4 +504,79 @@ void NoteTree::contextMenuEvent(QContextMenuEvent* event) {
         // Empty space: the menu for the whole list (New Folder).
         emit menuRequested(RowKind::Folder, QString(), event->globalPos());
     }
+}
+
+void NoteTree::startDrag(Qt::DropActions) {
+    const QString id = selectedNoteId();
+    if (id.isEmpty()) {
+        return;
+    }
+    auto* payload = new QMimeData;
+    payload->setData(QString::fromLatin1(kNoteMimeType), id.toUtf8());
+    payload->setText(currentItem()->text(0));
+    QDrag drag(this);
+    drag.setMimeData(payload);
+    // The row itself follows the mouse.
+    const QRect row = visualItemRect(currentItem());
+    drag.setPixmap(viewport()->grab(row));
+    drag.setHotSpot(viewport()->mapFromGlobal(QCursor::pos()) - row.topLeft());
+    drag.exec(Qt::MoveAction);
+    m_dropTarget = QModelIndex();
+    viewport()->update();
+}
+
+QTreeWidgetItem* NoteTree::dropTargetAt(const QPoint& pos) const {
+    QTreeWidgetItem* item = itemAt(pos);
+    if (item && kindOf(item) == RowKind::Note) {
+        item = item->parent(); // dropping on a note means its section
+    }
+    if (!item) {
+        return nullptr;
+    }
+    const RowKind kind = kindOf(item);
+    return kind == RowKind::Folder || kind == RowKind::Pinned || kind == RowKind::Trash ? item : nullptr;
+}
+
+void NoteTree::dragEnterEvent(QDragEnterEvent* event) {
+    if (event->mimeData()->hasFormat(QString::fromLatin1(kNoteMimeType))) {
+        event->acceptProposedAction();
+    } else {
+        event->ignore();
+    }
+}
+
+void NoteTree::dragMoveEvent(QDragMoveEvent* event) {
+    QTreeWidgetItem* target = event->mimeData()->hasFormat(QString::fromLatin1(kNoteMimeType))
+                                  ? dropTargetAt(event->position().toPoint())
+                                  : nullptr;
+    const QModelIndex index = target ? indexFromItem(target) : QModelIndex();
+    if (index != m_dropTarget) {
+        m_dropTarget = index;
+        viewport()->update();
+    }
+    if (target) {
+        event->acceptProposedAction();
+    } else {
+        event->ignore();
+    }
+}
+
+void NoteTree::dragLeaveEvent(QDragLeaveEvent* event) {
+    m_dropTarget = QModelIndex();
+    viewport()->update();
+    event->accept();
+}
+
+void NoteTree::dropEvent(QDropEvent* event) {
+    QTreeWidgetItem* target = dropTargetAt(event->position().toPoint());
+    const QString noteId = QString::fromUtf8(event->mimeData()->data(QString::fromLatin1(kNoteMimeType)));
+    m_dropTarget = QModelIndex();
+    viewport()->update();
+    if (!target || noteId.isEmpty()) {
+        event->ignore();
+        return;
+    }
+    event->acceptProposedAction();
+    // The store moves the note; the tree is rebuilt from it (never move rows here).
+    emit noteDropped(noteId, kindOf(target), kindOf(target) == RowKind::Folder ? idOf(target) : QString());
 }

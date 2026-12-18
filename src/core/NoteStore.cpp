@@ -11,10 +11,10 @@
 
 namespace {
 
-// 2: the default folder is called "Recent" (was "Notes").
-constexpr int kSchemaVersion = 2;
-constexpr auto kDefaultFolderName = "Recent";
-constexpr auto kOldDefaultFolderName = "Notes";
+// 2: the default folder was renamed "Recent"; 3: it is "Notes" again (Recent is a view now, ADR 0012).
+constexpr int kSchemaVersion = 3;
+constexpr auto kDefaultFolderName = "Notes";
+constexpr auto kRenamedDefaultFolderName = "Recent";
 // How long a connection waits for another process's write lock before giving up.
 constexpr auto kConnectOptions = "QSQLITE_BUSY_TIMEOUT=5000";
 
@@ -167,12 +167,12 @@ bool NoteStore::createSchema() {
         exec(QStringLiteral("ROLLBACK"));
         return false;
     }
-    if (previousVersion == 1) {
-        // The first folder that SillyNotes made itself was "Notes"; the owner wants it called "Recent".
+    if (previousVersion == 2) {
+        // Schema 2 called the default folder "Recent"; it is "Notes" again ("Recent" is the tree's view now).
         QSqlQuery rename(database());
         rename.prepare(QStringLiteral("UPDATE folders SET name = ? WHERE name = ? AND position = 0"));
         rename.addBindValue(QString::fromLatin1(kDefaultFolderName));
-        rename.addBindValue(QString::fromLatin1(kOldDefaultFolderName));
+        rename.addBindValue(QString::fromLatin1(kRenamedDefaultFolderName));
         if (rename.exec() && rename.numRowsAffected() > 0) {
             qCInfo(lcStore) << "renamed the default folder to" << kDefaultFolderName;
         }
@@ -261,8 +261,16 @@ QString NoteStore::createFolder(const QString& name) {
     return id;
 }
 
+bool NoteStore::isDefaultFolder(const QString& id) const {
+    return !id.isEmpty() && id == defaultFolderId();
+}
+
 bool NoteStore::renameFolder(const QString& id, const QString& name) {
     const OperationLog log("rename folder", id);
+    if (isDefaultFolder(id)) {
+        qCWarning(lcStore).noquote() << "the default folder cannot be renamed";
+        return false;
+    }
     QSqlQuery query(database());
     query.prepare(QStringLiteral("UPDATE folders SET name = ? WHERE id = ?"));
     query.addBindValue(name.trimmed());
@@ -277,6 +285,10 @@ bool NoteStore::renameFolder(const QString& id, const QString& name) {
 
 bool NoteStore::deleteFolder(const QString& id) {
     const OperationLog log("delete folder", id);
+    if (isDefaultFolder(id)) {
+        qCWarning(lcStore).noquote() << "the default folder cannot be deleted";
+        return false;
+    }
     if (!exec(QStringLiteral("BEGIN IMMEDIATE"))) {
         return false;
     }

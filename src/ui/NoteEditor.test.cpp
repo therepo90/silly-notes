@@ -125,6 +125,56 @@ private slots:
         }
     }
 
+    void widePictureShowsSharpCopyAndLinksOriginal() {
+        QImage wide(2000, 1000, QImage::Format_RGB32);
+        wide.fill(Qt::darkCyan);
+        auto* data = new QMimeData;
+        data->setImageData(wide);
+
+        pasteMime(data);
+
+        const QString shown = imageNames(*m_editor->document()).first();
+        const QString original = imageLinks(*m_editor->document()).first();
+        QVERIFY(shown != original);
+        // The copy has exactly the pixels the screen shows (ratio 1 here), the original keeps all of them.
+        QCOMPARE(QImage(m_attachments->pathOf(shown)).width(), NoteEditor::kMaxImageWidth);
+        QCOMPARE(QImage(m_attachments->pathOf(original)).width(), 2000);
+    }
+
+    void smallPictureShowsOnePixelPerScreenPixel() {
+        QImage small(300, 100, QImage::Format_RGB32);
+        small.fill(Qt::darkMagenta);
+        auto* data = new QMimeData;
+        data->setImageData(small);
+
+        pasteMime(data);
+
+        QCOMPARE(imageNames(*m_editor->document()).first(), imageLinks(*m_editor->document()).first());
+        for (QTextBlock block = m_editor->document()->begin(); block.isValid(); block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const QTextCharFormat format = it.fragment().charFormat();
+                if (format.isImageFormat()) {
+                    QCOMPARE(format.toImageFormat().width(), 300.0 / m_editor->devicePixelRatioF());
+                }
+            }
+        }
+    }
+
+    void pastedTextFileBecomesNoteRequest() {
+        const QString path = m_dir.filePath(QStringLiteral("todo.txt"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("buy milk\n");
+        file.close();
+        QSignalSpy textFiles(m_editor.get(), &NoteEditor::textFilesDropped);
+
+        pasteFiles({path});
+
+        QCOMPARE(textFiles.count(), 1);
+        QCOMPARE(textFiles.first().first().toStringList(), QStringList({path}));
+        QVERIFY(imageNames(*m_editor->document()).isEmpty()); // no file card for it
+    }
+
     void pastedImageFileIsInlinePicture() {
         pasteFiles({fixture(QStringLiteral("still-320x180.jpg"))});
 
@@ -167,7 +217,7 @@ private slots:
         const QString path = m_dir.filePath(QStringLiteral("budget.xyz"));
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write("numbers");
+        file.write(QByteArray("\0\x01\x02numbers", 10)); // binary: stays an attachment
         file.close();
 
         pasteFiles({path});

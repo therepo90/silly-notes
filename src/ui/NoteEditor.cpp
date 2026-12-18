@@ -4,6 +4,7 @@
 #include "core/AttachmentStore.h"
 #include "core/CodeHighlighter.h"
 #include "core/NoteDocument.h"
+#include "core/TextFileImport.h"
 #include "core/VideoThumbnailer.h"
 #include "ui/EditorFormatting.h"
 
@@ -35,9 +36,20 @@ QByteArray pngBytes(const QImage& image) {
     return bytes;
 }
 
-enum class FileKind { Image, Video, Other };
+QByteArray encoded(const QImage& image, const char* format) {
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, format, 92);
+    return bytes;
+}
+
+enum class FileKind { Image, Video, Text, Other };
 
 FileKind kindOf(const QString& path) {
+    if (TextFileImport::isTextFile(path)) {
+        return FileKind::Text; // becomes a note of its own (MainWindow), not an attachment
+    }
     const QString mime = QMimeDatabase().mimeTypeForFile(path).name();
     if (mime.startsWith(QStringLiteral("video/"))) {
         return FileKind::Video;
@@ -146,18 +158,22 @@ void NoteEditor::insertFromMimeData(const QMimeData* source) {
 }
 
 void NoteEditor::insertFiles(const QStringList& paths) {
+    QStringList textFiles;
     textCursor().beginEditBlock();
     for (const QString& path : paths) {
         switch (kindOf(path)) {
         case FileKind::Image: {
             const QString name = m_attachments.addFile(path);
             if (!name.isEmpty()) {
-                insertImageAttachment(name, QImageReader(path).size(), name);
+                insertPicture(name, QImageReader(path).size());
             }
             break;
         }
         case FileKind::Video:
             insertVideo(path);
+            break;
+        case FileKind::Text:
+            textFiles.append(path);
             break;
         case FileKind::Other:
             insertFileCard(path);
@@ -165,6 +181,42 @@ void NoteEditor::insertFiles(const QStringList& paths) {
         }
     }
     textCursor().endEditBlock();
+    if (!textFiles.isEmpty()) {
+        emit textFilesDropped(textFiles);
+    }
+}
+
+qreal NoteEditor::pixelRatio() const {
+    return devicePixelRatioF() > 0 ? devicePixelRatioF() : 1.0;
+}
+
+void NoteEditor::insertPicture(const QString& originalName, const QSize& pixels) {
+    if (pixels.isEmpty()) {
+        insertImageAttachment(originalName, QSizeF(), originalName);
+        return;
+    }
+    // One picture pixel per screen pixel: on a 141 % screen a 1000 px screenshot is 709 logical pixels wide, so the
+    // screen shows it 1:1 instead of stretching it (which blurred it).
+    const qreal ratio = pixelRatio();
+    QSizeF logical = QSizeF(pixels) / ratio;
+    QString shown = originalName;
+    if (logical.width() > kMaxImageWidth) {
+        // Too wide: show a smoothly scaled copy made for exactly the pixels on screen; the original stays attached
+        // (double-click opens it) and nothing is lost.
+        const QImage original(m_attachments.pathOf(originalName));
+        if (!original.isNull()) {
+            const QImage copy = original.scaledToWidth(qRound(kMaxImageWidth * ratio), Qt::SmoothTransformation);
+            const bool photo = originalName.endsWith(QStringLiteral(".jpg")) ||
+                               originalName.endsWith(QStringLiteral(".jpeg"));
+            const QString copyName = m_attachments.addData(encoded(copy, photo ? "JPG" : "PNG"),
+                                                           photo ? QStringLiteral("jpg") : QStringLiteral("png"));
+            if (!copyName.isEmpty()) {
+                shown = copyName;
+            }
+        }
+        logical = QSizeF(kMaxImageWidth, logical.height() * kMaxImageWidth / logical.width());
+    }
+    insertImageAttachment(shown, logical, originalName);
 }
 
 void NoteEditor::insertImageData(const QImage& image) {
@@ -173,17 +225,16 @@ void NoteEditor::insertImageData(const QImage& image) {
     }
     const QString name = m_attachments.addData(pngBytes(image), QStringLiteral("png"));
     if (!name.isEmpty()) {
-        insertImageAttachment(name, image.size(), name);
+        insertPicture(name, image.size());
     }
 }
 
-void NoteEditor::insertImageAttachment(const QString& name, const QSize& size, const QString& linkName) {
+void NoteEditor::insertImageAttachment(const QString& name, const QSizeF& logicalSize, const QString& linkName) {
     QTextImageFormat format;
     format.setName(AttachmentStore::urlFor(name));
-    if (size.width() > 0) {
-        const int width = qMin(size.width(), kMaxImageWidth);
-        format.setWidth(width);
-        format.setHeight(qreal(size.height()) * width / size.width());
+    if (logicalSize.width() > 0) {
+        format.setWidth(logicalSize.width());
+        format.setHeight(logicalSize.height());
     }
     if (!linkName.isEmpty()) {
         format.setAnchor(true);
@@ -208,15 +259,17 @@ void NoteEditor::insertVideo(const QString& path) {
         return;
     }
     const QString fileName = QFileInfo(path).fileName();
-    const QImage placeholder = AttachmentCard::video(QImage(), fileName);
+    const qreal ratio = pixelRatio();
+    const QImage placeholder = AttachmentCard::video(QImage(), fileName, ratio);
     const QString cardName = m_attachments.addData(pngBytes(placeholder), QStringLiteral("png"));
-    insertImageAttachment(cardName, placeholder.size(), videoName);
+    insertImageAttachment(cardName, placeholder.deviceIndependentSize(), videoName);
 
     auto* thumbnailer = new VideoThumbnailer(this);
-    connect(thumbnailer, &VideoThumbnailer::finished, this, [this, thumbnailer, cardName, fileName](const QImage& frame) {
+    connect(thumbnailer, &VideoThumbnailer::finished, this,
+            [this, thumbnailer, cardName, fileName, ratio](const QImage& frame) {
         if (!frame.isNull()) {
             const QString frameCard =
-                m_attachments.addData(pngBytes(AttachmentCard::video(frame, fileName)), QStringLiteral("png"));
+                m_attachments.addData(pngBytes(AttachmentCard::video(frame, fileName, ratio)), QStringLiteral("png"));
             if (!frameCard.isEmpty()) {
                 replaceImage(cardName, frameCard);
             }
@@ -233,9 +286,9 @@ void NoteEditor::insertFileCard(const QString& path) {
         return;
     }
     const QFileInfo info(path);
-    const QImage card = AttachmentCard::file(info.fileName(), info.size());
+    const QImage card = AttachmentCard::file(info.fileName(), info.size(), pixelRatio());
     const QString cardName = m_attachments.addData(pngBytes(card), QStringLiteral("png"));
-    insertImageAttachment(cardName, card.size(), fileName);
+    insertImageAttachment(cardName, card.deviceIndependentSize(), fileName);
 }
 
 void NoteEditor::replaceImage(const QString& oldName, const QString& newName) {
