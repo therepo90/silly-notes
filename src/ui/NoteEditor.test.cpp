@@ -1,0 +1,300 @@
+#include "core/AttachmentStore.h"
+#include "core/NoteDocument.h"
+#include "ui/EditorFormatting.h"
+#include "ui/NoteEditor.h"
+
+#include <QAbstractTextDocumentLayout>
+#include <QApplication>
+#include <QClipboard>
+#include <QDir>
+#include <QFile>
+#include <QMimeData>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTextBlock>
+#include <QTextLayout>
+#include <QTextTable>
+#include <QUrl>
+
+namespace {
+
+QStringList imageNames(const QTextDocument& document) {
+    QStringList names;
+    for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextCharFormat format = it.fragment().charFormat();
+            if (format.isImageFormat()) {
+                names.append(AttachmentStore::nameFromUrl(format.toImageFormat().name()));
+            }
+        }
+    }
+    return names;
+}
+
+QStringList imageLinks(const QTextDocument& document) {
+    QStringList links;
+    for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextCharFormat format = it.fragment().charFormat();
+            if (format.isImageFormat() && format.isAnchor()) {
+                links.append(AttachmentStore::nameFromUrl(format.anchorHref()));
+            }
+        }
+    }
+    return links;
+}
+
+QString fixture(const QString& name) {
+    return QDir(QStringLiteral(SILLYNOTES_FIXTURES_DIR)).filePath(name);
+}
+
+} // namespace
+
+class NoteEditorTest final : public QObject {
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_dir;
+    std::unique_ptr<AttachmentStore> m_attachments;
+    std::unique_ptr<NoteEditor> m_editor;
+
+    void pasteMime(QMimeData* data) {
+        QApplication::clipboard()->setMimeData(data);
+        m_editor->setFocus();
+        QTest::keyClick(m_editor.get(), Qt::Key_V, Qt::ControlModifier);
+    }
+
+    void pasteFiles(const QStringList& paths) {
+        auto* data = new QMimeData;
+        QList<QUrl> urls;
+        for (const QString& path : paths) {
+            urls.append(QUrl::fromLocalFile(path));
+        }
+        data->setUrls(urls);
+        pasteMime(data);
+    }
+
+private slots:
+    void init() {
+        m_attachments = std::make_unique<AttachmentStore>(
+            m_dir.filePath(QStringLiteral("attachments-%1").arg(QDateTime::currentMSecsSinceEpoch())));
+        MainWindowOptions options;
+        options.videoThumbnailTimeoutMs = 10000;
+        m_editor = std::make_unique<NoteEditor>(*m_attachments, options);
+        m_editor->resize(700, 500);
+        m_editor->show();
+    }
+
+    void cleanup() {
+        m_editor.reset();
+        m_attachments.reset();
+    }
+
+    void pastedPictureBecomesAttachment() {
+        QImage picture(320, 200, QImage::Format_RGB32);
+        picture.fill(Qt::darkGreen);
+        auto* data = new QMimeData;
+        data->setImageData(picture);
+
+        pasteMime(data);
+
+        const QStringList names = imageNames(*m_editor->document());
+        QCOMPARE(names.size(), 1);
+        QVERIFY(m_attachments->contains(names.first()));
+        QVERIFY(m_editor->document()->toHtml().contains(AttachmentStore::urlFor(names.first())));
+    }
+
+    void pastedWidePictureIsScaledToFit() {
+        QImage wide(2000, 1000, QImage::Format_RGB32);
+        wide.fill(Qt::blue);
+        auto* data = new QMimeData;
+        data->setImageData(wide);
+
+        pasteMime(data);
+
+        for (QTextBlock block = m_editor->document()->begin(); block.isValid(); block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const QTextCharFormat format = it.fragment().charFormat();
+                if (format.isImageFormat()) {
+                    QCOMPARE(format.toImageFormat().width(), qreal(NoteEditor::kMaxImageWidth));
+                    QCOMPARE(format.toImageFormat().height(), qreal(NoteEditor::kMaxImageWidth) / 2);
+                }
+            }
+        }
+    }
+
+    void pastedImageFileIsInlinePicture() {
+        pasteFiles({fixture(QStringLiteral("still-320x180.jpg"))});
+
+        const QStringList names = imageNames(*m_editor->document());
+        QCOMPARE(names.size(), 1);
+        QVERIFY(names.first().endsWith(QStringLiteral(".jpg")));
+    }
+
+    void pastedVideoBecomesCardWithFrame() {
+        QSignalSpy thumbnail(m_editor.get(), &NoteEditor::videoThumbnailReady);
+
+        pasteFiles({fixture(QStringLiteral("testsrc-2s-320x240.mp4"))});
+
+        const QStringList links = imageLinks(*m_editor->document());
+        QCOMPARE(links.size(), 1);
+        QVERIFY(links.first().endsWith(QStringLiteral(".mp4")));
+        QVERIFY(m_attachments->contains(links.first()));
+        const QString placeholder = imageNames(*m_editor->document()).first();
+        QVERIFY(thumbnail.wait(15000));
+        const QString card = imageNames(*m_editor->document()).first();
+        QVERIFY2(card != placeholder, "the card should now show a frame of the video");
+    }
+
+    void pastedBrokenVideoKeepsPlaceholder() {
+        const QString broken = m_dir.filePath(QStringLiteral("broken.mp4"));
+        QFile file(broken);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("this is not a video");
+        file.close();
+        QSignalSpy thumbnail(m_editor.get(), &NoteEditor::videoThumbnailReady);
+
+        pasteFiles({broken});
+
+        QCOMPARE(imageLinks(*m_editor->document()).size(), 1);
+        QVERIFY(thumbnail.wait(15000));
+        QCOMPARE(imageNames(*m_editor->document()).size(), 1);
+    }
+
+    void pastedOtherFileBecomesFileCard() {
+        const QString path = m_dir.filePath(QStringLiteral("budget.xyz"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("numbers");
+        file.close();
+
+        pasteFiles({path});
+
+        const QStringList links = imageLinks(*m_editor->document());
+        QCOMPARE(links.size(), 1);
+        QVERIFY(links.first().endsWith(QStringLiteral(".xyz")));
+    }
+
+    void pastedWebLinkStaysText() {
+        auto* data = new QMimeData;
+        data->setUrls({QUrl(QStringLiteral("https://example.com/page"))});
+        data->setText(QStringLiteral("https://example.com/page"));
+
+        pasteMime(data);
+
+        QVERIFY(imageNames(*m_editor->document()).isEmpty());
+        QVERIFY(m_editor->toPlainText().contains(QStringLiteral("example.com")));
+    }
+
+    void pastedTextWithPictureStaysText() {
+        QImage picture(50, 20, QImage::Format_RGB32);
+        picture.fill(Qt::white);
+        auto* data = new QMimeData;
+        data->setImageData(picture);
+        data->setText(QStringLiteral("copied from Word"));
+
+        pasteMime(data);
+
+        QVERIFY(imageNames(*m_editor->document()).isEmpty());
+        QCOMPARE(m_editor->toPlainText(), QStringLiteral("copied from Word"));
+    }
+
+    void clickOnCheckboxTicksItOnce() {
+        QTest::keyClicks(m_editor.get(), QStringLiteral("milk"));
+        EditorFormatting::toggleList(*m_editor, ListKind::Checklist);
+        const QTextBlock block = m_editor->document()->firstBlock();
+        QCOMPARE(block.blockFormat().marker(), QTextBlockFormat::MarkerType::Unchecked);
+        QAbstractTextDocumentLayout* layout = m_editor->document()->documentLayout();
+        const QRectF rect = layout->blockBoundingRect(block);
+        QPoint markerPoint(-1, -1);
+        for (int x = 0; x < rect.right(); ++x) {
+            const QPointF point(x, rect.center().y());
+            if (layout->blockWithMarkerAt(point).isValid()) {
+                markerPoint = point.toPoint();
+                break;
+            }
+        }
+        QVERIFY(markerPoint.x() >= 0);
+
+        QTest::mouseClick(m_editor->viewport(), Qt::LeftButton, {}, markerPoint);
+
+        QCOMPARE(m_editor->document()->firstBlock().blockFormat().marker(), QTextBlockFormat::MarkerType::Checked);
+    }
+
+    void newChecklistItemStartsUnticked() {
+        QTest::keyClicks(m_editor.get(), QStringLiteral("eggs"));
+        EditorFormatting::toggleList(*m_editor, ListKind::Checklist);
+        EditorFormatting::toggleChecked(m_editor->textCursor());
+
+        QTest::keyClick(m_editor.get(), Qt::Key_Return);
+
+        const QTextBlock second = m_editor->document()->firstBlock().next();
+        QCOMPARE(second.blockFormat().marker(), QTextBlockFormat::MarkerType::Unchecked);
+    }
+
+    void enterAfterTitleContinuesAsBody() {
+        EditorFormatting::applyParagraphStyle(*m_editor, ParagraphStyle::Title);
+        QTest::keyClicks(m_editor.get(), QStringLiteral("Title"));
+
+        QTest::keyClick(m_editor.get(), Qt::Key_Return);
+        QTest::keyClicks(m_editor.get(), QStringLiteral("body"));
+
+        const QTextBlock second = m_editor->document()->firstBlock().next();
+        QCOMPARE(second.blockFormat().headingLevel(), 0);
+        QCOMPARE(EditorFormatting::paragraphStyleAt(QTextCursor(second)), ParagraphStyle::Body);
+        QCOMPARE(m_editor->document()->firstBlock().blockFormat().headingLevel(), 1);
+    }
+
+    void codeBlockIsHighlighted() {
+        QTest::keyClicks(m_editor.get(), QStringLiteral("return 42; // answer"));
+        EditorFormatting::applyParagraphStyle(*m_editor, ParagraphStyle::Monospaced);
+        QCoreApplication::processEvents();
+
+        const QTextBlock block = m_editor->document()->firstBlock();
+
+        QVERIFY(!block.layout()->formats().isEmpty());
+    }
+
+    void loadingIsNotAnEdit() {
+        QSignalSpy edited(m_editor.get(), &NoteEditor::edited);
+
+        m_editor->loadHtml(QStringLiteral("<pre>int main() { return 0; }</pre><p>text</p>"));
+        QCoreApplication::processEvents();
+
+        QCOMPARE(edited.count(), 0);
+    }
+
+    void typingIsAnEdit() {
+        QSignalSpy edited(m_editor.get(), &NoteEditor::edited);
+
+        QTest::keyClicks(m_editor.get(), QStringLiteral("x"));
+
+        QVERIFY(edited.count() >= 1);
+    }
+
+    void tableGetsRowsAndColumns() {
+        EditorFormatting::insertTable(*m_editor);
+        EditorFormatting::insertTableRow(*m_editor, true);
+        EditorFormatting::insertTableColumn(*m_editor, true);
+
+        const QTextTable* table = m_editor->textCursor().currentTable();
+        QVERIFY(table);
+        QCOMPARE(table->rows(), EditorFormatting::kTableRows + 1);
+        QCOMPARE(table->columns(), EditorFormatting::kTableColumns + 1);
+    }
+
+    void findsAttachmentUnderPicture() {
+        QImage picture(200, 100, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        m_editor->insertImageData(picture);
+        const QString name = imageNames(*m_editor->document()).first();
+        QAbstractTextDocumentLayout* layout = m_editor->document()->documentLayout();
+        const QRectF rect = layout->blockBoundingRect(m_editor->document()->firstBlock());
+
+        QCOMPARE(m_editor->attachmentAt(QPoint(int(rect.left()) + 50, int(rect.top()) + 50)), name);
+    }
+};
+
+QTEST_MAIN(NoteEditorTest)
+#include "NoteEditor.test.moc"

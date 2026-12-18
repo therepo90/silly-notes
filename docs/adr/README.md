@@ -1,0 +1,15 @@
+# Architecture decision records
+
+New decisions: copy [template.md](template.md) to `NNNN-kebab-title.md`, add it here. Never rewrite an accepted ADR:
+mark it `Superseded by NNNN` / `Amended by NNNN`.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-cpp-and-qt-widgets.md) | C++20 and Qt 6 Widgets, Windows first, macOS later | Accepted |
+| [0002](0002-prebuilt-dependencies-in-deps.md) | Prebuilt Qt and source releases in `deps/` | Accepted |
+| [0003](0003-sqlite-store-and-several-instances.md) | One SQLite file, several windows and processes | Accepted |
+| [0004](0004-own-code-highlighting.md) | Own small highlighter for code blocks | Accepted |
+| [0005](0005-google-keep-through-the-clipboard.md) | Google Keep through the clipboard and keep.new | Accepted |
+| [0006](0006-qlementine-and-lucide.md) | Qlementine style and Lucide icons for a Mac-like look | Amended by 0007 |
+| [0007](0007-native-title-bar-and-folder-tree.md) | Native title bar and a folder tree instead of a note list | Amended by 0008 |
+| [0008](0008-menu-bar-system-font-private-data-and-diagnostics.md) | Menu bar, system font, private notes folder, logs and resource monitor | Accepted |

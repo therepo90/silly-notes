@@ -1,0 +1,90 @@
+# AGENTS.md – SillyNotes
+
+A very simple clone of Apple Notes for Windows (macOS later): folders with notes, a rich-text editor, Recently
+Deleted, pasting pictures/videos/files with Ctrl+V, checklists, tables, code blocks with colours, PDF export, send to
+Google Keep, several windows and processes on the same notes at once. C++20, Qt 6.11 Widgets, Qlementine style,
+Lucide icons, the system font (Segoe UI). Logs, crash dumps and a resource monitor overlay as the global rules require. Decisions: [docs/adr/](docs/adr/README.md) — read them before changing what they cover.
+
+## Working with the owner
+
+- Answer in Polish; everything in the project is English. Commit only when told ("zrób commit"); never push.
+- Every commit updates [CHANGELOG.md](CHANGELOG.md) in the same commit; uncommitted work goes under `## Unreleased`.
+- **Keep it very simple.** The owner rejected: a custom title bar (wants the system's own), a note list with date
+  sections ("Today", "Previous 7 Days"), tags in the sidebar, "On My Computer", a "New Folder" button, a "…" menu
+  button instead of a menu bar, a table button, a dropdown behind "T", icon-only "Share", the Inter font ("boring"), Nunito ("blurry"; wants a standard font), a folder called "Notes" (it is "Recent").
+  Toolbar now: New Note, T + text size, lists, attach, "Share" (ADR 0008); the rest is in the menu bar. The left
+  column works like Claude Code's session list (ADR 0007). Show a screenshot before larger UI changes.
+- The notes are private (`PrivateFolder`, ADR 0008): never loosen the folder's ACL, never log note text.
+- The agent does everything itself (downloads, builds, tests); tests never show windows or dialogs on the desktop.
+- Commands for the owner are zsh (Git Bash) syntax.
+
+## Build, test, run
+
+Requirements (installed on the owner's machine): Visual Studio 2026 with C++, CMake ≥ 3.28, Python 3 (`py -3`, only
+to unpack Qt's .7z). `scripts/deps.sh` fills `deps/` (Qt 6.11.3 msvc2022_64 qtbase+qtsvg+qtmultimedia, Qlementine
+1.6.0 source; ADR 0002). Lucide SVGs are committed in `assets/icons/`.
+
+```powershell
+$root = 'C:\Users\Repo\projects\claude\sillynotes'
+$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+cmake -S $root --preset windows
+cmake --build "$root\build\windows" --config Debug      # or Release (the app the owner runs)
+ctest --test-dir "$root\build\windows" -C Debug --timeout 120
+& "$root\build\windows\Release\SillyNotes.exe" --data-dir C:\some\test\folder --settings C:\some\test\a.ini
+```
+
+`scripts/*.sh` (bash, for the owner): `deps.sh`, `build.sh`, `test.sh`, `run.sh`. The agent uses the PowerShell lines
+above (bash hangs in the agent's shell).
+
+- Real data lives in `~/SillyNotes` (`notes.db`, `attachments/`, private ACL). When running the app yourself, always
+  pass `--data-dir` and `--settings` pointing at a scratch folder.
+- Logs: `%LOCALAPPDATA%\SillyNotes\logs\sillynotes-<time>-<pid>.log` (Help → Open Log Folder), dumps in
+  `logs\dumps\`. Read them first when something went wrong. A killed process (Stop-Process) writes no "stop" line.
+- Resource monitor: View → Resource Monitor (Ctrl+Shift+M), settings key `options/resourceMonitor`; put
+  `[options]` `resourceMonitor=true` in the scratch `.ini` to start with it shown.
+- A Release build fails to link while the owner has `SillyNotes.exe` open: never kill their process; rename the
+  running exe to `SillyNotes.old.exe` (a running exe can be renamed), then build.
+- `sillynotes-icon-export <out.png|out.ico> [size]` writes the icon (drawn in code by `AppIcon`). Run it **without**
+  `QT_QPA_PLATFORM=offscreen`: the offscreen platform has no fonts (the "silly" lettering came out as boxes).
+- Screenshots without disturbing the owner: start the app on a scratch `--data-dir`, capture its window with
+  `PrintWindow` (after `SetProcessDPIAware()`), close it. Seed sample notes with a small Python `sqlite3` script.
+
+## Architecture
+
+| Layer | Files | What |
+|---|---|---|
+| core (no widgets) | `src/core` | `AppLog` (log files), `LogCategories`, `ResourceMonitor` + `ResourceSampler` (interface) + `ResourceModels.h`, `NoteStore` (SQLite, revisions, conflict refusal, `PRAGMA data_version` polling; ADR 0003), `NoteModels.h`, `NoteText` (title, snippet, hashtags, share text), `NoteDocument` (`attachment:` images, code blocks restored from their background), `AttachmentStore` (SHA-256 named files), `AttachmentCard` (video/file cards), `VideoThumbnailer` (QMediaPlayer, silent), `CodeHighlighter` (ADR 0004), `PdfExporter` |
+| platform | `src/platform` | the only OS calls: `ResourceSampler.win.cpp`, `CrashHandler` (minidumps), `PrivateFolder` (ACL / chmod 700); `*.generic.cpp` elsewhere |
+| ui | `src/ui` | `MainWindow` (QMainWindow, native frame and menu bar; tree, toolbar, editor; autosave; conflict copies), `ResourceOverlay`, `NoteTree` (folder headers + notes, "…"/"+" buttons, own painting), `NoteEditor` (paste/drop of images, videos, files; checkbox clicks; Enter after headings), `EditorFormatting`, `KeepShare` (ADR 0005), `Theme` (installs Qlementine), `Icons` (Lucide by name), `AppIcon` |
+| app | `src/app` | `main.cpp` (log first, crash handler, private folders, monitor; `--data-dir`, `--settings`), `IconExport.main.cpp` |
+
+Conventions (as Clipforge): Qt naming, one class per file, types in `*Models.h`, `enum class`, results not exceptions.
+Tests: Qt Test next to the code (`X.test.cpp`, `MainWindow.integration.test.cpp`), offscreen, temp folders,
+`settingsFile` option. A second `NoteStore` on the same file stands for a second process.
+
+## Gotchas found
+
+- Qt writes "Monospaced" paragraphs as `<pre>` but reads `<pre>` back without non-breaking lines: code blocks are
+  recognised by their background colour (`NoteDocument::kCodeBackground`) and restored in `setNoteHtml`.
+- A null `QString` binds as SQL NULL: `NoteStore` binds `text(...)` (empty, not null).
+- Qlementine gives fonts a pixel size (`pointSizeF()` is -1) and paints item-view rows from its theme, ignoring
+  palettes: SillyNotes paints the tree rows and panel backgrounds itself.
+- `QTreeView::drawRow` does not get the selection in its option: ask `selectionModel()->isSelected(index)`.
+- download.qt.io redirects to mirrors that may be unreachable (ftp.icm.edu.pl timed out): `deps.sh` tries mirrors and
+  checks the SHA1 from download.qt.io. Use `curl --ca-native` (HTTPS is intercepted).
+- The owner's windows may be on another virtual desktop: full-screen screenshots do not show them.
+- Before handing over, build **every target in both configurations** (`scripts/run.sh` builds all of Release, tests
+  included): with `/WX`, code that is fine in Debug can fail in Release (debug-CRT macros vanish and leave unused
+  variables – `NoErrorDialogs.cpp` once broke `run.sh` this way).
+- A `QSplitter` turns every child widget into a pane: overlays belong to the window, not to the splitter.
+- `QTextEdit` passes its widget font to the document: the editor sets `NoteDocument::bodyFont()` explicitly.
+- Qt's `QFileInfo::permission(ReadOther)` does not reflect a protected Windows ACL: `PrivateFolderTest` checks SIDs
+  (`PrivateFolder::grantedSids`).
+- Ctrl+Shift+M is the resource monitor (global rules); "Code" paragraphs use Ctrl+Shift+C.
+
+## State (2026-12-18)
+
+Not committed. Built (Debug + Release, `/WX`) and tested: 10 test executables pass. Not verified by hand in the real app yet:
+pasting with Ctrl+V, Recently Deleted, PDF export and two processes at once (covered by tests only); macOS build.
+Known look issue: checklist boxes are Qt's plain squares, not round Notes-style circles. Not done from the global C++
+rules: ASan runs, `/analyze`, clang-tidy; macOS resource sampler and crash dumps are placeholders.
