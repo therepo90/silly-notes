@@ -12,8 +12,9 @@ mark it `Superseded by NNNN` / `Amended by NNNN`.
 | [0005](0005-google-keep-through-the-clipboard.md) | Google Keep through the clipboard and keep.new | Superseded by 0009 |
 | [0006](0006-qlementine-and-lucide.md) | Qlementine style and Lucide icons for a Mac-like look | Amended by 0007 |
 | [0007](0007-native-title-bar-and-folder-tree.md) | Native title bar and a folder tree instead of a note list | Amended by 0008, 0012 |
-| [0008](0008-menu-bar-system-font-private-data-and-diagnostics.md) | Menu bar, system font, private notes folder, logs and resource monitor | Amended by 0009, 0012 |
+| [0008](0008-menu-bar-system-font-private-data-and-diagnostics.md) | Menu bar, system font, private notes folder, logs and resource monitor | Amended by 0009, 0012, 0013 |
 | [0009](0009-fewer-menus-pinned-section-about.md) | Fewer menus, a Pinned section, an About with the folders | Accepted |
-| [0010](0010-interface-size-and-note-zoom.md) | Interface size and note zoom | Accepted |
+| [0010](0010-interface-size-and-note-zoom.md) | Interface size and note zoom | Amended by 0013 |
 | [0011](0011-sharp-pictures-and-text-files-as-notes.md) | Sharp pictures, and text files as notes | Accepted |
 | [0012](0012-notes-folder-recent-view-drag-and-drop.md) | "Notes" folder, a Recent view, dragging notes, no flicker | Accepted |
+| [0013](0013-bold-h1-h2-and-text-size-setting.md) | Bold, H1 and H2 on the toolbar; text size as a setting | Accepted |

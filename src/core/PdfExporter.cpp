@@ -15,8 +15,11 @@ constexpr int kMaxFileNameLength = 80;
 } // namespace
 
 bool PdfExporter::exportNote(const QString& html, const QString& title, const AttachmentStore& attachments,
-                             const QString& pdfPath) {
+                             const QString& pdfPath, qreal bodyPointSize) {
     NoteDocument document(attachments);
+    QFont body = NoteDocument::bodyFont();
+    body.setPointSizeF(bodyPointSize);
+    document.setDefaultFont(body);
     document.setNoteHtml(html);
     {
         QPdfWriter writer(pdfPath);

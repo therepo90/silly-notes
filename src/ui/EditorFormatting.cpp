@@ -190,22 +190,6 @@ void EditorFormatting::toggleStrikeOut(QTextEdit& editor) {
     editor.mergeCurrentCharFormat(format);
 }
 
-void EditorFormatting::changeFontSize(QTextEdit& editor, int direction) {
-    qreal size = editor.currentCharFormat().fontPointSize();
-    if (size <= 0) {
-        size = editor.document()->defaultFont().pointSizeF();
-    }
-    QTextCharFormat format;
-    format.setFontPointSize(qBound(kMinPointSize, size + 2.0 * direction, kMaxPointSize));
-    editor.mergeCurrentCharFormat(format);
-}
-
-void EditorFormatting::setFontSize(QTextEdit& editor, qreal pointSize) {
-    QTextCharFormat format;
-    format.setFontPointSize(qBound(kMinPointSize, pointSize, kMaxPointSize));
-    editor.mergeCurrentCharFormat(format);
-}
-
 bool EditorFormatting::isChecklistItem(const QTextBlock& block) {
     return block.blockFormat().marker() != QTextBlockFormat::MarkerType::NoMarker;
 }

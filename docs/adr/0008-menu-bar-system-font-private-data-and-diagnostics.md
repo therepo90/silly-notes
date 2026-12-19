@@ -1,6 +1,6 @@
 # 0008. Menu bar, system font, private notes folder, logs and resource monitor
 
-- Status: Accepted, Amended by 0009, 0012
+- Status: Accepted, Amended by 0009, 0012, 0013
 - Date: 2026-12-18
 - Amends: 0007
 

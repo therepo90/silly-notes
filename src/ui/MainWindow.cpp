@@ -13,6 +13,7 @@
 #include "ui/EditorFormatting.h"
 #include "ui/Icons.h"
 #include "ui/InterfaceZoom.h"
+#include "ui/SettingsDialog.h"
 #include "ui/ShortcutsDialog.h"
 #include "ui/NoteEditor.h"
 #include "ui/ResourceOverlay.h"
@@ -57,6 +58,7 @@ constexpr auto kSplitterKey = "window/splitter";
 constexpr auto kResourceMonitorKey = "options/resourceMonitor";
 constexpr auto kNoteZoomKey = "view/noteZoom";
 constexpr auto kInterfaceSizeKey = "view/interfaceSize";
+constexpr auto kTextSizeKey = "view/textSize";
 constexpr auto kConflictSuffix = " (conflict copy)";
 const QColor kSidebarBackground(0xF7, 0xF7, 0xF8);
 
@@ -89,6 +91,16 @@ MainWindow::MainWindow(NoteStore& store, AttachmentStore& attachments, MainWindo
     m_autosave.setSingleShot(true);
     m_autosave.setInterval(m_options.autosaveDelayMs);
     connect(&m_autosave, &QTimer::timeout, this, [this] { saveNow(); });
+    // A safety net next to the save after each pause: every 30 s, whatever is unsaved is written.
+    if (m_options.periodicSaveMs > 0) {
+        connect(&m_periodicSave, &QTimer::timeout, this, [this] {
+            if (m_dirty) {
+                qCDebug(lcUi) << "periodic save";
+                saveNow();
+            }
+        });
+        m_periodicSave.start(m_options.periodicSaveMs);
+    }
 
     buildActions();
     buildUi();
@@ -114,6 +126,9 @@ MainWindow::MainWindow(NoteStore& store, AttachmentStore& attachments, MainWindo
     }
     // Zoom: the note's view zoom is remembered; the interface size is applied by InterfaceZoom (main) and followed here.
     m_editor->setZoom(stored->value(QString::fromLatin1(kNoteZoomKey), 1.0).toDouble());
+    m_editor->setBodyPointSize(
+        std::clamp(stored->value(QString::fromLatin1(kTextSizeKey), qRound(NoteDocument::kBodyPointSize)).toInt(),
+                   SettingsDialog::kMinTextSize, SettingsDialog::kMaxTextSize));
     connect(m_editor, &NoteEditor::zoomChanged, this, [this](double zoom) {
         settings()->setValue(QString::fromLatin1(kNoteZoomKey), zoom);
         statusBar()->showMessage(tr("Note zoom %1%").arg(qRound(zoom * 100)), kStatusMessageMs / 2);
@@ -146,7 +161,6 @@ void MainWindow::applyInterfaceScale(double factor) {
     for (QToolButton* button : std::as_const(m_toolButtons)) {
         button->setIconSize(QSize(icon, icon));
     }
-    m_sizeIcon->setPixmap(Icons::get(QStringLiteral("type")).pixmap(QSize(icon, icon)));
     m_tree->setScale(factor);
     refreshTree();
 }
@@ -241,6 +255,13 @@ void MainWindow::buildActions() {
     for (QAction* action : {m_uiZoomIn, m_uiZoomOut, m_uiZoomReset}) {
         action->setEnabled(zoom != nullptr);
     }
+    // Text size of the notes (ADR 0013): a setting, not formatting; also in File → Settings.
+    m_textBigger = make(tr("Bigger Text"), QKeySequence(QStringLiteral("Ctrl+]")), [this] { setTextSize(textSize() + 1); });
+    m_textSmaller = make(tr("Smaller Text"), QKeySequence(QStringLiteral("Ctrl+[")), [this] { setTextSize(textSize() - 1); });
+    m_textReset = make(tr("Default Text Size"), QKeySequence(QStringLiteral("Ctrl+Shift+0")), [this] {
+        setTextSize(qRound(NoteDocument::kBodyPointSize));
+    });
+    m_settings = make(tr("Settings…"), QKeySequence(QStringLiteral("Ctrl+,")), [this] { askSettings(); });
     m_shortcuts = make(tr("Keyboard Shortcuts…"), QKeySequence(QStringLiteral("Ctrl+/")), [this] {
         ShortcutsDialog dialog(actions(), this);
         dialog.exec();
@@ -252,19 +273,22 @@ void MainWindow::buildActions() {
         m_editingActions.append(action);
         return action;
     };
+    // H1 and H2 toggle: on a heading of that level they turn the paragraph back into body text.
+    const auto toggleStyle = [this](ParagraphStyle style) {
+        const bool already = EditorFormatting::paragraphStyleAt(m_editor->textCursor()) == style;
+        EditorFormatting::applyParagraphStyle(*m_editor, already ? ParagraphStyle::Body : style);
+        syncFormatButtons();
+    };
+    m_h1 = format(tr("Heading 1"), QStringLiteral("Ctrl+Shift+T"), [toggleStyle] { toggleStyle(ParagraphStyle::Title); });
+    m_h2 = format(tr("Heading 2"), QStringLiteral("Ctrl+Shift+H"),
+                  [toggleStyle] { toggleStyle(ParagraphStyle::Heading); });
     m_styleActions = {
-        format(tr("Title"), QStringLiteral("Ctrl+Shift+T"),
-               [this] { EditorFormatting::applyParagraphStyle(*m_editor, ParagraphStyle::Title); }),
-        format(tr("Heading"), QStringLiteral("Ctrl+Shift+H"),
-               [this] { EditorFormatting::applyParagraphStyle(*m_editor, ParagraphStyle::Heading); }),
+        m_h1,
+        m_h2,
         format(tr("Body"), QStringLiteral("Ctrl+Shift+B"),
                [this] { EditorFormatting::applyParagraphStyle(*m_editor, ParagraphStyle::Body); }),
         format(tr("Code"), QStringLiteral("Ctrl+Shift+C"),
                [this] { EditorFormatting::applyParagraphStyle(*m_editor, ParagraphStyle::Monospaced); }),
-        // Ctrl+] / Ctrl+[ as in Word: Ctrl+= and Ctrl+- zoom the note (ADR 0010).
-        format(tr("Bigger Text"), QStringLiteral("Ctrl+]"), [this] { EditorFormatting::changeFontSize(*m_editor, 1); }),
-        format(tr("Smaller Text"), QStringLiteral("Ctrl+["),
-               [this] { EditorFormatting::changeFontSize(*m_editor, -1); }),
     };
     m_listActions = {
         format(tr("Bulleted List"), QStringLiteral("Ctrl+Shift+7"),
@@ -279,9 +303,16 @@ void MainWindow::buildActions() {
     m_listActions[2]->setIcon(Icons::get(QStringLiteral("list-checks")));
     m_table = format(tr("Table"), QStringLiteral("Ctrl+Alt+T"), [this] { EditorFormatting::insertTable(*m_editor); });
     m_editingActions.append(m_attach);
-    // No buttons, only the Format menu and keys: bold, italic, underline, tick a checklist item.
+    m_bold = format(tr("Bold"), QStringLiteral("Ctrl+B"), [this] {
+        EditorFormatting::toggleBold(*m_editor);
+        syncFormatButtons();
+    });
+    for (QAction* action : {m_bold, m_h1, m_h2}) {
+        action->setCheckable(true); // the buttons show what is under the cursor
+    }
+    // Keys only: italic, underline, tick a checklist item.
     m_keyOnlyActions = {
-        format(tr("Bold"), QStringLiteral("Ctrl+B"), [this] { EditorFormatting::toggleBold(*m_editor); }),
+        m_bold,
         format(tr("Italic"), QStringLiteral("Ctrl+I"), [this] { EditorFormatting::toggleItalic(*m_editor); }),
         format(tr("Underline"), QStringLiteral("Ctrl+U"), [this] { EditorFormatting::toggleUnderline(*m_editor); }),
         format(tr("Mark as Checked"), QStringLiteral("Ctrl+Shift+U"),
@@ -316,7 +347,7 @@ QToolButton* MainWindow::menuButton(const QString& icon, const QString& tip, QMe
 }
 
 QWidget* MainWindow::buildToolBar() {
-    // Only what the owner asked for (ADR 0008): new note, text size, lists, attachment, Share.
+    // Only what the owner asked for (ADR 0013): new note, bold, H1, H2, lists, attachment, Share.
     auto* bar = new QWidget;
     auto* row = new QHBoxLayout(bar);
     row->setContentsMargins(10, 6, 10, 6);
@@ -324,24 +355,9 @@ QWidget* MainWindow::buildToolBar() {
 
     row->addWidget(toolButton(m_newNote, QStringLiteral("square-pen")));
     row->addSpacing(12);
-    auto* sizeIcon = new QLabel;
-    sizeIcon->setPixmap(Icons::get(QStringLiteral("type")).pixmap(QSize(kToolIconSize, kToolIconSize)));
-    m_sizeIcon = sizeIcon;
-    sizeIcon->setToolTip(tr("Text size"));
-    row->addWidget(sizeIcon);
-    m_fontSize = new QSpinBox;
-    m_fontSize->setRange(static_cast<int>(EditorFormatting::kMinPointSize),
-                         static_cast<int>(EditorFormatting::kMaxPointSize));
-    m_fontSize->setToolTip(tr("Text size (Ctrl+= / Ctrl+-)"));
-    m_fontSize->setAccelerated(true);
-    connect(m_fontSize, &QSpinBox::valueChanged, this, [this](int size) {
-        if (!m_syncingFontSize) {
-            EditorFormatting::setFontSize(*m_editor, size);
-            m_editor->setFocus();
-        }
-    });
-    m_editingWidgets.append(m_fontSize);
-    row->addWidget(m_fontSize);
+    row->addWidget(toolButton(m_bold, QStringLiteral("letter-b")));
+    row->addWidget(toolButton(m_h1, QStringLiteral("heading-1")));
+    row->addWidget(toolButton(m_h2, QStringLiteral("heading-2")));
     row->addSpacing(8);
     auto* listMenu = new QMenu(this);
     listMenu->addActions(m_listActions);
@@ -368,6 +384,8 @@ void MainWindow::buildMenus() {
     file->addSeparator();
     file->addAction(m_exportPdf);
     file->addSeparator();
+    file->addAction(m_settings);
+    file->addSeparator();
     file->addAction(tr("Close Window"), QKeySequence::Close, this, &QWidget::close);
     file->addAction(tr("Quit"), QKeySequence::Quit, qApp, &QApplication::closeAllWindows);
 
@@ -392,6 +410,10 @@ void MainWindow::buildMenus() {
     // No Format and Note menus (ADR 0009): formatting is the toolbar plus keys, note actions are the tree's menu.
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
+    view->addSection(tr("Text"));
+    view->addAction(m_textBigger);
+    view->addAction(m_textSmaller);
+    view->addAction(m_textReset);
     view->addSection(tr("Note"));
     view->addAction(m_noteZoomIn);
     view->addAction(m_noteZoomOut);
@@ -422,17 +444,34 @@ void MainWindow::buildMenus() {
     });
 }
 
-void MainWindow::syncFontSize() {
-    qreal size = m_editor->currentCharFormat().fontPointSize();
-    if (size <= 0) {
-        size = m_editor->document()->defaultFont().pointSizeF();
+void MainWindow::syncFormatButtons() {
+    const ParagraphStyle style = EditorFormatting::paragraphStyleAt(m_editor->textCursor());
+    m_bold->setChecked(m_editor->fontWeight() >= QFont::Bold);
+    m_h1->setChecked(style == ParagraphStyle::Title);
+    m_h2->setChecked(style == ParagraphStyle::Heading);
+}
+
+int MainWindow::textSize() const {
+    return qRound(m_editor->font().pointSizeF());
+}
+
+void MainWindow::setTextSize(int points) {
+    const int size = std::clamp(points, SettingsDialog::kMinTextSize, SettingsDialog::kMaxTextSize);
+    m_editor->setBodyPointSize(size);
+    settings()->setValue(QString::fromLatin1(kTextSizeKey), size);
+    statusBar()->showMessage(tr("Text size %1 pt").arg(size), kStatusMessageMs / 2);
+}
+
+void MainWindow::askSettings() {
+    InterfaceZoom* zoom = m_options.interfaceZoom;
+    SettingsDialog dialog(textSize(), zoom ? zoom->factor() : -1.0, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
     }
-    if (size <= 0) {
-        size = NoteDocument::kBodyPointSize;
+    setTextSize(dialog.textSize());
+    if (zoom) {
+        zoom->setFactor(dialog.interfaceSize());
     }
-    m_syncingFontSize = true;
-    m_fontSize->setValue(qRound(size));
-    m_syncingFontSize = false;
 }
 void MainWindow::buildUi() {
     m_search = new QLineEdit;
@@ -470,8 +509,8 @@ void MainWindow::buildUi() {
     connect(m_banner, &QLabel::linkActivated, this, [this] { restoreCurrentNote(); });
     m_toolBar = buildToolBar();
     buildMenus();
-    connect(m_editor, &QTextEdit::currentCharFormatChanged, this, [this] { syncFontSize(); });
-    connect(m_editor, &QTextEdit::cursorPositionChanged, this, [this] { syncFontSize(); });
+    connect(m_editor, &QTextEdit::currentCharFormatChanged, this, [this] { syncFormatButtons(); });
+    connect(m_editor, &QTextEdit::cursorPositionChanged, this, [this] { syncFormatButtons(); });
     auto* editorPanel = new FilledPanel(Qt::white);
     m_editor->viewport()->setAutoFillBackground(false);
     auto* editorLayout = new QVBoxLayout(editorPanel);
@@ -786,8 +825,7 @@ QString MainWindow::newNote(const QString& folderId) {
     m_editor->setEnabled(true);
     m_editor->setReadOnly(false);
     m_banner->hide();
-    // The first line of a new note is its title.
-    EditorFormatting::applyParagraphStyle(*m_editor, ParagraphStyle::Title);
+    // A new note starts as plain body text (ADR 0013): its first line is still its title in the list.
     m_editor->setFocus();
     discardIfEmpty(previous);
     m_tree->setFolderExpanded(target, true);
@@ -960,7 +998,8 @@ bool MainWindow::exportCurrentNoteToPdf(const QString& path) {
     const QString title = NoteTree::titleOf(current ? *current : NoteSummary{});
     QElapsedTimer timer;
     timer.start();
-    const bool ok = PdfExporter::exportNote(m_editor->noteDocument().toHtml(), title, m_attachments, path);
+    const bool ok = PdfExporter::exportNote(m_editor->noteDocument().toHtml(), title, m_attachments, path,
+                                            m_editor->font().pointSizeF());
     if (ok) {
         qCInfo(lcFiles).noquote() << "PDF of note" << m_currentId << "written to" << path << "in" << timer.elapsed()
                                   << "ms";
@@ -986,7 +1025,7 @@ void MainWindow::updateActions() {
     for (QWidget* widget : std::as_const(m_editingWidgets)) {
         widget->setEnabled(editable);
     }
-    syncFontSize(); // a loaded note does not always change the char format, so the box would keep its old value
+    syncFormatButtons(); // a loaded note does not always change the char format
 }
 
 // ---------------------------------------------------------------- dialogs

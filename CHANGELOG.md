@@ -2,7 +2,25 @@
 
 All notable changes to SillyNotes. Format: [Keep a Changelog](https://keepachangelog.com), newest first.
 
-## 2026-12-19 – feat: dragging notes, Recent, Notes folder, sharp pictures, text files as notes (ADR 0011, 0012)
+## 2026-12-19 – feat: bold/H1/H2 toolbar, text size setting, 30-second autosave (ADR 0013)
+
+### Added
+
+- Bold, H1 and H2 buttons on the toolbar; they light up for the text under the cursor.
+- File → Settings (Ctrl+,): text size of notes and interface size.
+- Autosave every 30 seconds as well, so even long stretches of typing without a pause are saved.
+
+### Changed
+
+- New notes start as plain text: the first line is no longer bold and the cursor has the normal size.
+- Text size is a setting instead of a box on the toolbar: View → Bigger / Smaller / Default Text Size
+  (Ctrl+] / Ctrl+[ / Ctrl+Shift+0).
+
+### Removed
+
+- The text size box on the toolbar.
+
+## 2026-12-19 – 2eaa2fe feat: dragging notes, Recent, Notes folder, sharp pictures, text files as notes (ADR 0011, 0012)
 
 ### Added
 

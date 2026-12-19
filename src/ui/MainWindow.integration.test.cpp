@@ -3,6 +3,10 @@
 #include "ui/MainWindow.h"
 #include "ui/NoteEditor.h"
 #include "ui/NoteTree.h"
+#include "ui/SettingsDialog.h"
+
+#include <QAction>
+#include <QTextBlock>
 
 #include <QFile>
 #include <QTemporaryDir>
@@ -41,6 +45,15 @@ private:
         return store.createNote(store.defaultFolderId(), content);
     }
 
+    static QAction* actionNamed(MainWindow& window, const QString& text) {
+        for (QAction* action : window.actions()) {
+            if (action->text() == text) {
+                return action;
+            }
+        }
+        return nullptr;
+    }
+
     static void type(MainWindow& window, const QString& text) {
         window.editor()->setFocus();
         window.editor()->moveCursor(QTextCursor::End);
@@ -68,6 +81,18 @@ private slots:
         type(*main, QStringLiteral("Groceries"));
 
         QTRY_COMPARE(m_store->note(id)->summary.title, QStringLiteral("Groceries"));
+    }
+
+    void periodicSaveWritesEvenWithoutAPause() {
+        MainWindowOptions slowPause = options(600000); // the save after a pause never comes
+        slowPause.periodicSaveMs = 50;
+        auto main = std::make_unique<MainWindow>(*m_store, *m_attachments, slowPause);
+        main->show();
+        const QString id = main->newNote();
+
+        type(*main, QStringLiteral("Long thought"));
+
+        QTRY_COMPARE(m_store->note(id)->summary.title, QStringLiteral("Long thought"));
     }
 
     void emptyNewNoteIsDiscardedWhenLeft() {
@@ -231,6 +256,50 @@ private slots:
         QCOMPARE(recent.size(), NoteTree::kRecentCount);
         QCOMPARE(recent.first(), ids.last()); // newest first
         QCOMPARE(main->visibleNoteIds().size(), ids.size()); // Recent repeats notes; they are listed once
+    }
+
+    void newNoteStartsAsPlainBodyText() {
+        auto main = window(*m_store);
+        const QString id = main->newNote();
+
+        type(*main, QStringLiteral("Groceries"));
+
+        const QTextBlock first = main->editor()->document()->firstBlock();
+        QCOMPARE(first.blockFormat().headingLevel(), 0);
+        QVERIFY(main->editor()->fontWeight() < QFont::Bold);
+        QTRY_COMPARE(m_store->note(id)->summary.title, QStringLiteral("Groceries")); // still the title in the list
+    }
+
+    void headingButtonsToggleAndBoldShowsState() {
+        auto main = window(*m_store);
+        main->newNote();
+        type(*main, QStringLiteral("Heading"));
+        QAction* h1 = actionNamed(*main, QStringLiteral("Heading 1"));
+        QAction* bold = actionNamed(*main, QStringLiteral("Bold"));
+        QVERIFY(h1 && bold);
+
+        h1->trigger();
+        QCOMPARE(main->editor()->textCursor().blockFormat().headingLevel(), 1);
+        QVERIFY(h1->isChecked());
+        h1->trigger();
+
+        QCOMPARE(main->editor()->textCursor().blockFormat().headingLevel(), 0);
+        QVERIFY(!h1->isChecked());
+        bold->trigger();
+        QVERIFY(bold->isChecked());
+    }
+
+    void textSizeIsASettingWithLimits() {
+        auto main = window(*m_store);
+
+        main->setTextSize(14);
+        QCOMPARE(main->editor()->font().pointSizeF(), 14.0);
+        QCOMPARE(main->textSize(), 14);
+        main->setTextSize(99);
+        QCOMPARE(main->textSize(), SettingsDialog::kMaxTextSize);
+
+        auto reopened = window(*m_store); // remembered in the settings
+        QCOMPARE(reopened->textSize(), SettingsDialog::kMaxTextSize);
     }
 
     void newNoteGoesToSelectedFolder() {

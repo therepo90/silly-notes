@@ -1,6 +1,6 @@
 # 0010. Interface size and note zoom
 
-- Status: Accepted
+- Status: Accepted, Amended by 0013
 - Date: 2026-12-18
 
 ## Context

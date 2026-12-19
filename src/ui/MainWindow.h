@@ -18,8 +18,6 @@ class QLabel;
 class QLineEdit;
 class QMenu;
 class QSettings;
-class QLabel;
-class QSpinBox;
 class QToolButton;
 class ResourceOverlay;
 
@@ -52,6 +50,9 @@ public:
     bool dropNote(const QString& noteId, NoteTree::RowKind target, const QString& folderId);
     // Text files dropped or pasted into the editor: one new note each; returns their ids.
     QStringList importTextFiles(const QStringList& paths);
+    // Text size of the notes' body text in points (a setting, ADR 0013): View → Bigger / Smaller Text, Settings.
+    [[nodiscard]] int textSize() const;
+    void setTextSize(int points);
     void setSearchText(const QString& text);
     void moveCurrentNote(const QString& folderId);
     void togglePinCurrentNote();
@@ -70,7 +71,8 @@ private:
     void buildUi();
     QWidget* buildToolBar();
     void buildMenus();
-    void syncFontSize();
+    void syncFormatButtons();
+    void askSettings();
     void applyInterfaceScale(double factor);
     QToolButton* toolButton(QAction* action, const QString& icon);
     QToolButton* menuButton(const QString& icon, const QString& tip, QMenu* menu);
@@ -123,8 +125,13 @@ private:
     QList<QAction*> m_keyOnlyActions; // Bold, Italic, Underline, Mark as Checked
     QList<QAction*> m_editingActions; // disabled while no editable note is open
     QList<QWidget*> m_editingWidgets;
-    QSpinBox* m_fontSize = nullptr;
-    QLabel* m_sizeIcon = nullptr;
+    QAction* m_bold = nullptr;
+    QAction* m_h1 = nullptr;
+    QAction* m_h2 = nullptr;
+    QAction* m_textBigger = nullptr;
+    QAction* m_textSmaller = nullptr;
+    QAction* m_textReset = nullptr;
+    QAction* m_settings = nullptr;
     QList<QToolButton*> m_toolButtons; // their icons follow the interface size
     QAction* m_noteZoomIn = nullptr;
     QAction* m_noteZoomOut = nullptr;
@@ -133,11 +140,11 @@ private:
     QAction* m_uiZoomOut = nullptr;
     QAction* m_uiZoomReset = nullptr;
     QAction* m_shortcuts = nullptr;
-    bool m_syncingFontSize = false;
 
     QList<Folder> m_folders;
     QList<NoteSummary> m_notes;
-    QTimer m_autosave;
+    QTimer m_autosave;     // once typing pauses
+    QTimer m_periodicSave; // every MainWindowOptions::periodicSaveMs
     bool m_refreshPending = false;
 
     QString m_currentId;

@@ -18,13 +18,14 @@
 - **Folders and notes in one tree** – folders fold open and closed, pinned notes sit on top, *Recent* shows the
   notes you edited last, and deleted notes wait in *Recently Deleted* until you recover them or delete them for good.
   Drag a note onto another folder to move it.
-- **Simple rich text** – titles and headings, text size, bulleted and numbered lists, checklists you tick with a
-  click, tables, and code blocks with syntax colours.
+- **Simple rich text** – bold, two heading sizes, bulleted and numbered lists, checklists you tick with a click,
+  tables, and code blocks with syntax colours. The text size of notes is a setting (*View* or *File → Settings*).
 - **Paste anything** – pictures, videos (shown with a frame of the video) and files go into a note with Ctrl+V or by
   dragging them in; double-click to open them. Text files (.txt, .md, scripts, code) become notes of their own.
 - **Search** across all notes as you type.
 - **Share as PDF** – one click on *Share* writes the note to a PDF with its pictures.
-- **Saves as you type** – no save button; empty new notes disappear when you leave them.
+- **Saves as you type** – shortly after you stop typing and at least every 30 seconds; no save button. Empty new
+  notes disappear when you leave them.
 - **Open it twice** – several SillyNotes windows can run at once (also on different virtual desktops). They follow
   each other's changes, and if two of them edit the same note at the same moment, nothing is overwritten: the second
   version is kept as a *conflict copy*.
@@ -39,8 +40,8 @@ All of them are also listed in *Help → Keyboard Shortcuts* (Ctrl+/).
 |---|---|
 | New note / new folder | Ctrl+N / Ctrl+Shift+N |
 | Search | Ctrl+F |
-| Title / heading / body / code | Ctrl+Shift+T / Ctrl+Shift+H / Ctrl+Shift+B / Ctrl+Shift+C |
-| Bigger / smaller text | Ctrl+] / Ctrl+[ |
+| Heading 1 / heading 2 / body / code | Ctrl+Shift+T / Ctrl+Shift+H / Ctrl+Shift+B / Ctrl+Shift+C |
+| Text size bigger / smaller / default | Ctrl+] / Ctrl+[ / Ctrl+Shift+0 (also in *File → Settings*, Ctrl+,) |
 | Bold / italic / underline | Ctrl+B / Ctrl+I / Ctrl+U |
 | Bulleted list / numbered list / checklist | Ctrl+Shift+7 / Ctrl+Shift+9 / Ctrl+Shift+L |
 | Tick a checklist item | Ctrl+Shift+U (or click the box) |

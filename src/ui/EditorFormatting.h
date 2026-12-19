@@ -15,8 +15,6 @@ public:
     static constexpr qreal kHeadingPointSize = 17.0;
     static constexpr qreal kSubheadingPointSize = 14.0;
     static constexpr qreal kMonospacedPointSize = NoteDocument::kCodePointSize;
-    static constexpr qreal kMinPointSize = 7.0;
-    static constexpr qreal kMaxPointSize = 72.0;
     static constexpr int kTableColumns = 3;
     static constexpr int kTableRows = 2;
 
@@ -27,10 +25,6 @@ public:
     static void toggleItalic(QTextEdit& editor);
     static void toggleUnderline(QTextEdit& editor);
     static void toggleStrikeOut(QTextEdit& editor);
-    // Grows (+1) or shrinks (-1) the selected text (or the word at the cursor) by a step.
-    static void changeFontSize(QTextEdit& editor, int direction);
-    // Sets the selected text (or the text typed next) to this size, clamped to the allowed range.
-    static void setFontSize(QTextEdit& editor, qreal pointSize);
 
     // Turns the selected paragraphs into that kind of list, or back to plain paragraphs when they already are.
     static void toggleList(QTextEdit& editor, ListKind kind);

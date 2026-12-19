@@ -42,6 +42,8 @@ public:
     void setZoom(double zoom);
     void zoomInNote() { setZoom(m_zoom + kZoomStep); }
     void zoomOutNote() { setZoom(m_zoom - kZoomStep); }
+    // Size of body text (text without a size of its own) in points; the setting from View / Settings (ADR 0013).
+    void setBodyPointSize(qreal points);
 
 signals:
     // The user changed the note (typing, formatting, pasting).

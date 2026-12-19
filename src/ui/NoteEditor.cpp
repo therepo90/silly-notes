@@ -100,6 +100,12 @@ void NoteEditor::setZoom(double zoom) {
     emit zoomChanged(m_zoom);
 }
 
+void NoteEditor::setBodyPointSize(qreal points) {
+    QFont font = NoteDocument::bodyFont();
+    font.setPointSizeF(points);
+    setFont(font); // QTextEdit passes its font to the document as the default font
+}
+
 void NoteEditor::wheelEvent(QWheelEvent* event) {
     if (event->modifiers() & Qt::ControlModifier) {
         const int steps = event->angleDelta().y() / QWheelEvent::DefaultDeltasPerStep;

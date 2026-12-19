@@ -16,7 +16,9 @@ owner rejected MIT; never add an open-source license or license headers that gra
   sections ("Today", "Previous 7 Days"), tags in the sidebar, "On My Computer", a "New Folder" button, a "…" menu
   button instead of a menu bar, a table button, a dropdown behind "T", icon-only "Share", the Inter font ("boring"), Nunito ("blurry"; wants a standard font), "Recent" as the name of the default folder (it is "Notes" again; Recent is a view, ADR 0012), Google Keep, Copy as Text, New Window, Format and
   Note menus (ADR 0009). The owner confirmed: PDF export and Ctrl+V pasting work. Font: Segoe UI (system).
-  Toolbar now: New Note, T + text size, lists, attach, "Share" (ADR 0008); the rest is in the menu bar. The left
+  Toolbar now: New Note, B, H1, H2, lists, attach, "Share" (ADR 0013); the rest is in the menu bar. Rejected too: a
+  text size box on the toolbar, new notes starting in the bold "Title" style (big cursor). Text size is a setting
+  (`view/textSize`, View and File → Settings). The left
   column works like Claude Code's session list (ADR 0007). Show a screenshot before larger UI changes.
 - The notes are private (`PrivateFolder`, ADR 0008): never loosen the folder's ACL, never log note text.
 - The agent does everything itself (downloads, builds, tests); tests never show windows or dialogs on the desktop.
@@ -94,6 +96,8 @@ Tests: Qt Test next to the code (`X.test.cpp`, `MainWindow.integration.test.cpp`
   by changing fonts in the document (that would change the note and its PDF).
 - Interface size: a scaled copy of the Qlementine theme (`InterfaceZoom`); sizes SillyNotes sets itself must follow
   `InterfaceZoom::changed` (see `MainWindow::applyInterfaceScale`).
+- Saving: `MainWindowOptions::autosaveDelayMs` (600 ms after typing pauses) plus `periodicSaveMs` (30 s, owner's
+  request) while there are unsaved edits; also on switching notes and closing the window.
 - Tree (ADR 0012): the default folder "Notes" can never be renamed or deleted (store and menu); "Recent" is a view of
   the last edited notes, not a folder. Notes are dragged with the `NoteTree::kNoteMimeType` payload; drops go through
   `MainWindow::dropNote`, the tree never moves its own rows. Keep `setAnimated(false)` and the grey palette: the expand

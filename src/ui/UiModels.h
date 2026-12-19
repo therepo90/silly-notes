@@ -23,6 +23,8 @@ enum class ListKind {
 struct MainWindowOptions {
     // Edits are saved this long after the last keystroke (and always when leaving the note or the window).
     int autosaveDelayMs = 600;
+    // And every this often while there are unsaved edits, even when typing never pauses; 0 = off.
+    int periodicSaveMs = 30000;
     // Window geometry; empty = the user's settings. Tests pass a temporary .ini so they never touch the user's.
     QString settingsFile;
     // Timeout for reading a pasted video's frame.
