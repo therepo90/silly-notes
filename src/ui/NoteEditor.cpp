@@ -7,6 +7,7 @@
 #include "core/TextFileImport.h"
 #include "core/VideoThumbnailer.h"
 #include "ui/EditorFormatting.h"
+#include "ui/NotePicture.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QBuffer>
@@ -37,14 +38,6 @@ QByteArray pngBytes(const QImage& image) {
     return bytes;
 }
 
-QByteArray encoded(const QImage& image, const char* format) {
-    QByteArray bytes;
-    QBuffer buffer(&bytes);
-    buffer.open(QIODevice::WriteOnly);
-    image.save(&buffer, format, 92);
-    return bytes;
-}
-
 enum class FileKind { Image, Video, Text, Other };
 
 FileKind kindOf(const QString& path) {
@@ -69,6 +62,9 @@ NoteEditor::NoteEditor(const AttachmentStore& attachments, const MainWindowOptio
     m_document = new NoteDocument(attachments, this);
     setDocument(m_document);
     m_highlighter = new CodeHighlighter(m_document);
+    QAbstractTextDocumentLayout* layout = m_document->documentLayout();
+    m_pictures = new NotePicture(*this, *layout->handlerForObject(QTextFormat::ImageObject), this);
+    layout->registerHandler(QTextFormat::ImageObject, m_pictures);
     // QTextEdit hands its own font to the document; set it explicitly so the style's (pixel-sized) UI font does not
     // replace the notes' body font, which the PDF uses too.
     setFont(NoteDocument::bodyFont());
@@ -107,6 +103,14 @@ void NoteEditor::setBodyPointSize(qreal points) {
     setFont(font); // QTextEdit passes its font to the document as the default font
 }
 
+bool NoteEditor::event(QEvent* event) {
+    if (event->type() == QEvent::DevicePixelRatioChange) {
+        // Another screen or scaling: pictures get a new size in logical pixels.
+        m_document->markContentsDirty(0, m_document->characterCount());
+    }
+    return QTextEdit::event(event);
+}
+
 void NoteEditor::wheelEvent(QWheelEvent* event) {
     if (event->modifiers() & Qt::ControlModifier) {
         const int steps = event->angleDelta().y() / QWheelEvent::DefaultDeltasPerStep;
@@ -121,6 +125,7 @@ void NoteEditor::wheelEvent(QWheelEvent* event) {
 
 void NoteEditor::loadHtml(const QString& html) {
     m_loading = true;
+    m_pictures->clearCache();
     m_document->setNoteHtml(html);
     m_document->clearUndoRedoStacks();
     m_document->setModified(false);
@@ -232,28 +237,13 @@ void NoteEditor::insertPicture(const QString& originalName, const QSize& pixels)
         insertImageAttachment(originalName, QSizeF(), originalName);
         return;
     }
-    // One picture pixel per screen pixel: on a 141 % screen a 1000 px screenshot is 709 logical pixels wide, so the
-    // screen shows it 1:1 instead of stretching it (which blurred it).
-    const qreal ratio = pixelRatio();
-    QSizeF logical = QSizeF(pixels) / ratio;
-    QString shown = originalName;
+    // The size saved in the note, for the PDF; the editor itself shows the picture as sharp and as wide as the window
+    // allows (NotePicture).
+    QSizeF logical = QSizeF(pixels) / pixelRatio();
     if (logical.width() > kMaxImageWidth) {
-        // Too wide: show a smoothly scaled copy made for exactly the pixels on screen; the original stays attached
-        // (double-click opens it) and nothing is lost.
-        const QImage original(m_attachments.pathOf(originalName));
-        if (!original.isNull()) {
-            const QImage copy = original.scaledToWidth(qRound(kMaxImageWidth * ratio), Qt::SmoothTransformation);
-            const bool photo = originalName.endsWith(QStringLiteral(".jpg")) ||
-                               originalName.endsWith(QStringLiteral(".jpeg"));
-            const QString copyName = m_attachments.addData(encoded(copy, photo ? "JPG" : "PNG"),
-                                                           photo ? QStringLiteral("jpg") : QStringLiteral("png"));
-            if (!copyName.isEmpty()) {
-                shown = copyName;
-            }
-        }
         logical = QSizeF(kMaxImageWidth, logical.height() * kMaxImageWidth / logical.width());
     }
-    insertImageAttachment(shown, logical, originalName);
+    insertImageAttachment(originalName, logical, originalName);
 }
 
 void NoteEditor::insertImageData(const QImage& image) {

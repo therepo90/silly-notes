@@ -66,6 +66,7 @@ add_library(sillynotes_ui STATIC
     src/ui/EditorFormatting.cpp
     src/ui/MainWindow.cpp
     src/ui/NoteEditor.cpp
+    src/ui/NotePicture.cpp
     src/ui/NoteTree.cpp
     src/ui/ResourceOverlay.cpp
     src/ui/SettingsDialog.cpp

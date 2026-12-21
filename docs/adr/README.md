@@ -15,7 +15,8 @@ mark it `Superseded by NNNN` / `Amended by NNNN`.
 | [0008](0008-menu-bar-system-font-private-data-and-diagnostics.md) | Menu bar, system font, private notes folder, logs and resource monitor | Amended by 0009, 0012, 0013 |
 | [0009](0009-fewer-menus-pinned-section-about.md) | Fewer menus, a Pinned section, an About with the folders | Accepted |
 | [0010](0010-interface-size-and-note-zoom.md) | Interface size and note zoom | Amended by 0013 |
-| [0011](0011-sharp-pictures-and-text-files-as-notes.md) | Sharp pictures, and text files as notes | Accepted |
+| [0011](0011-sharp-pictures-and-text-files-as-notes.md) | Sharp pictures, and text files as notes | Amended by 0015 |
 | [0012](0012-notes-folder-recent-view-drag-and-drop.md) | "Notes" folder, a Recent view, dragging notes, no flicker | Accepted |
 | [0013](0013-bold-h1-h2-and-text-size-setting.md) | Bold, H1 and H2 on the toolbar; text size as a setting | Amended by 0014 |
 | [0014](0014-plain-text-paste-and-remove-formatting.md) | Pasting plain text; a Remove Formatting button | Accepted |
+| [0015](0015-pictures-as-wide-as-the-note.md) | Pictures as wide as the note, drawn from the original | Accepted |

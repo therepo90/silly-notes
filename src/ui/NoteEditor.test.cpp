@@ -5,6 +5,7 @@
 
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
+#include <QBuffer>
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -65,6 +66,25 @@ bool isPlain(const QTextDocument& document) {
     return true;
 }
 
+// One-pixel details everywhere: any scaling or shift by a part of a pixel changes it.
+QImage finePattern(int width, int height) {
+    QImage image(width, height, QImage::Format_RGB32);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            image.setPixel(x, y, qRgb((x * 37 + y * 11) % 256, (x + y) % 2 == 0 ? 0 : 255, (y * 53) % 256));
+        }
+    }
+    return image;
+}
+
+QByteArray png(const QImage& image) {
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+
 QString fixture(const QString& name) {
     return QDir(QStringLiteral(SILLYNOTES_FIXTURES_DIR)).filePath(name);
 }
@@ -93,6 +113,18 @@ private:
         }
         data->setUrls(urls);
         pasteMime(data);
+    }
+
+    qreal pictureHeight() const {
+        const QTextDocument& document = *m_editor->document();
+        return document.documentLayout()->blockBoundingRect(document.firstBlock()).height();
+    }
+
+    // What the editor paints where the picture in the first paragraph is.
+    QImage drawnPicture(const QSize& size) const {
+        const QTextDocument& document = *m_editor->document();
+        const QPoint corner = document.documentLayout()->blockBoundingRect(document.firstBlock()).topLeft().toPoint();
+        return m_editor->viewport()->grab(QRect(corner, size)).toImage().convertToFormat(QImage::Format_RGB32);
     }
 
 private slots:
@@ -144,20 +176,55 @@ private slots:
         }
     }
 
-    void widePictureShowsSharpCopyAndLinksOriginal() {
-        QImage wide(2000, 1000, QImage::Format_RGB32);
-        wide.fill(Qt::darkCyan);
-        auto* data = new QMimeData;
-        data->setImageData(wide);
-
-        pasteMime(data);
+    void widePictureKeepsOnlyTheOriginal() {
+        m_editor->insertImageData(finePattern(2000, 1000));
 
         const QString shown = imageNames(*m_editor->document()).first();
-        const QString original = imageLinks(*m_editor->document()).first();
-        QVERIFY(shown != original);
-        // The copy has exactly the pixels the screen shows (ratio 1 here), the original keeps all of them.
-        QCOMPARE(QImage(m_attachments->pathOf(shown)).width(), NoteEditor::kMaxImageWidth);
-        QCOMPARE(QImage(m_attachments->pathOf(original)).width(), 2000);
+        QCOMPARE(imageLinks(*m_editor->document()).first(), shown); // no shrunken copy is stored
+        QCOMPARE(QImage(m_attachments->pathOf(shown)).width(), 2000);
+    }
+
+    void pictureThatFitsTheNoteIsDrawnPixelForPixel() {
+        const QImage picture = finePattern(640, 200); // wider than kMaxImageWidth, narrower than the note
+
+        m_editor->insertImageData(picture);
+
+        QCOMPARE(drawnPicture(picture.size()), picture);
+    }
+
+    void oldNoteWithShrunkenCopyShowsTheOriginal() {
+        const QImage picture = finePattern(640, 200);
+        const QString original = m_attachments->addData(png(picture), QStringLiteral("png"));
+        const QString copy = m_attachments->addData(
+            png(picture.scaledToWidth(NoteEditor::kMaxImageWidth, Qt::SmoothTransformation)), QStringLiteral("png"));
+
+        m_editor->loadHtml(QStringLiteral("<p><a href=\"%1\"><img src=\"%2\" width=\"560\" height=\"175\" /></a></p>")
+                               .arg(AttachmentStore::urlFor(original), AttachmentStore::urlFor(copy)));
+
+        QCOMPARE(drawnPicture(picture.size()), picture);
+    }
+
+    void widePictureFollowsTheWidthOfTheNote() {
+        m_editor->insertImageData(finePattern(2000, 1000));
+        const QString html = m_editor->document()->toHtml();
+
+        for (const int width : {900, 400}) {
+            m_editor->resize(width, 500);
+            QCoreApplication::processEvents();
+
+            const qreal room = m_editor->document()->textWidth() - 2 * m_editor->document()->documentMargin();
+            QVERIFY(qAbs(pictureHeight() - room / 2) < 8); // 2:1 picture; the line adds a few pixels under it
+            QVERIFY(m_editor->document()->idealWidth() <= m_editor->document()->textWidth());
+        }
+        QCOMPARE(m_editor->document()->toHtml(), html); // only the view changes, not the note
+    }
+
+    void pictureGrowsWithTheZoom() {
+        m_editor->insertImageData(finePattern(200, 100));
+
+        m_editor->setZoom(2.0);
+
+        QVERIFY(qAbs(pictureHeight() - 200) < 16);
     }
 
     void smallPictureShowsOnePixelPerScreenPixel() {

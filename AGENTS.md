@@ -104,8 +104,11 @@ Tests: Qt Test next to the code (`X.test.cpp`, `MainWindow.integration.test.cpp`
   animation and white bases were the "white flicker" the owner reported.
 - Anything SillyNotes draws or inserts as a picture must respect the screen's `devicePixelRatio` (ADR 0011): the owner
   has 141 % scaling, and 1:1 logical pixels looked blurry. Pictures: logical size = pixels ÷ ratio; cards are drawn at
-  the ratio. Text files pasted/dropped become notes (`TextFileImport`), not cards.
+  the ratio. Pictures are drawn by `NotePicture` from the linked original, 1:1 when they fit the note (ADR 0015); never
+  store or show shrunken copies. Text files pasted/dropped become notes (`TextFileImport`), not cards.
 
+- Code called while the document is laid out (`NotePicture::intrinsicSize`) must not use `QTextCursor::setPosition`: it
+  asks for the layout again (endless recursion, crash). Use `findBlock` / `frameAt`.
 - Text is pasted plain (ADR 0014, `NoteEditor::insertAsPlainText`). A block's char format can hold a table cell's data
   (spans): `EditorFormatting::clearFormatting` leaves it alone when it has an object index.
 

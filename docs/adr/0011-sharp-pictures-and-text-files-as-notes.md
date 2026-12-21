@@ -1,6 +1,6 @@
 # 0011. Sharp pictures, and text files as notes
 
-- Status: Accepted
+- Status: Amended by 0015
 - Date: 2026-12-19
 
 ## Context

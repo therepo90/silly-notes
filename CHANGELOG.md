@@ -2,7 +2,18 @@
 
 All notable changes to SillyNotes. Format: [Keep a Changelog](https://keepachangelog.com), newest first.
 
-## 2026-12-21 – feat: plain text pasting and a Remove Formatting button (ADR 0014)
+## 2026-12-21 – fix: sharp pictures drawn from the original (ADR 0015)
+
+### Fixed
+
+- Pasted screenshots are sharp: a picture is shown in its real size whenever the note is wide enough, instead of always
+  being shrunk to 560 pixels. Pictures in existing notes become sharp too, without pasting them again.
+
+### Changed
+
+- Pictures wider than the note follow the width of the window (ADR 0015).
+
+## 2026-12-21 – 92ad2af feat: plain text pasting and a Remove Formatting button (ADR 0014)
 
 ### Added
 
