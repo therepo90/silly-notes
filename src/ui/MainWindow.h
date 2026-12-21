@@ -128,6 +128,7 @@ private:
     QAction* m_bold = nullptr;
     QAction* m_h1 = nullptr;
     QAction* m_h2 = nullptr;
+    QAction* m_clearFormatting = nullptr;
     QAction* m_textBigger = nullptr;
     QAction* m_textSmaller = nullptr;
     QAction* m_textReset = nullptr;

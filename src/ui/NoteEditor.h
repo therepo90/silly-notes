@@ -56,6 +56,7 @@ signals:
 protected:
     bool canInsertFromMimeData(const QMimeData* source) const override;
     void insertFromMimeData(const QMimeData* source) override;
+    void dropEvent(QDropEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
@@ -64,6 +65,8 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
 
 private:
+    // Text is pasted without its formatting (ADR 0014); pictures of notes stay.
+    void insertAsPlainText(const QMimeData* source);
     void insertImageAttachment(const QString& name, const QSizeF& logicalSize, const QString& linkName);
     void insertPicture(const QString& originalName, const QSize& pixels);
     qreal pixelRatio() const;
@@ -77,6 +80,7 @@ private:
     NoteDocument* m_document = nullptr;
     CodeHighlighter* m_highlighter = nullptr;
     bool m_loading = false;
+    bool m_movingOwnText = false; // a drop of text dragged from this same editor
     bool m_swallowRelease = false; // the press ticked a checkbox; the release must not move the cursor
     double m_zoom = 1.0;
     // The device the note is laid out for: same as the screen, with its DPI multiplied by the zoom.

@@ -14,6 +14,7 @@
 #include <QTest>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QTextList>
 #include <QTextTable>
 #include <QUrl>
 #include <QWheelEvent>
@@ -44,6 +45,24 @@ QStringList imageLinks(const QTextDocument& document) {
         }
     }
     return links;
+}
+
+// No headings, colours, links, fonts or paragraph looks anywhere (pictures aside).
+bool isPlain(const QTextDocument& document) {
+    for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+        const QTextBlockFormat paragraph = block.blockFormat();
+        if (paragraph.headingLevel() != 0 || paragraph.hasProperty(QTextFormat::BackgroundBrush) ||
+            paragraph.topMargin() != 0 || paragraph.alignment().testFlag(Qt::AlignHCenter)) {
+            return false;
+        }
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextCharFormat format = it.fragment().charFormat();
+            if (!format.isImageFormat() && format.propertyCount() != 0) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 QString fixture(const QString& name) {
@@ -249,6 +268,101 @@ private slots:
 
         QVERIFY(imageNames(*m_editor->document()).isEmpty());
         QCOMPARE(m_editor->toPlainText(), QStringLiteral("copied from Word"));
+    }
+
+    void pastedRichTextLosesItsFormatting() {
+        auto* data = new QMimeData;
+        data->setHtml(QStringLiteral("<h1><a href=\"https://example.com\" style=\"color:#1155cc\">NYSE-ETD</a></h1>"
+                                     "<p style=\"background:#ffff00\"><b>second</b></p>"));
+        data->setText(QStringLiteral("NYSE-ETD\nsecond"));
+
+        pasteMime(data);
+
+        QCOMPARE(m_editor->toPlainText(), QStringLiteral("NYSE-ETD\nsecond"));
+        QVERIFY(isPlain(*m_editor->document()));
+    }
+
+    void pastedHtmlWithoutTextIsPlainToo() {
+        auto* data = new QMimeData;
+        data->setHtml(QStringLiteral("<p><b>only html</b></p>"));
+
+        pasteMime(data);
+
+        QCOMPARE(m_editor->toPlainText(), QStringLiteral("only html"));
+        QVERIFY(isPlain(*m_editor->document()));
+    }
+
+    void cutAndPastedPictureSurvivesWithPlainText() {
+        QTest::keyClicks(m_editor.get(), QStringLiteral("before"));
+        QImage picture(40, 20, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        m_editor->insertImageData(picture);
+        m_editor->setFontWeight(QFont::Bold);
+        QTest::keyClicks(m_editor.get(), QStringLiteral("after"));
+        const QStringList names = imageNames(*m_editor->document());
+        m_editor->selectAll();
+        m_editor->cut();
+        QVERIFY(imageNames(*m_editor->document()).isEmpty());
+        m_editor->setCurrentCharFormat(QTextCharFormat());
+
+        m_editor->paste();
+
+        QCOMPARE(imageNames(*m_editor->document()), names);
+        QVERIFY(m_editor->toPlainText().contains(QStringLiteral("after")));
+        QVERIFY(isPlain(*m_editor->document()));
+    }
+
+    void clearFormattingCleansWholeNoteInOneUndoStep() {
+        m_editor->loadHtml(QStringLiteral("<h1 style=\"font-size:22pt\"><a href=\"https://example.com\">Title</a></h1>"
+                                          "<p align=\"center\" style=\"color:#ff0000\"><b>body</b></p>"));
+        const QString html = m_editor->document()->toHtml();
+
+        EditorFormatting::clearFormatting(*m_editor);
+
+        QCOMPARE(m_editor->toPlainText(), QStringLiteral("Title\nbody"));
+        QVERIFY(isPlain(*m_editor->document()));
+        m_editor->undo();
+        QCOMPARE(m_editor->document()->toHtml(), html);
+    }
+
+    void clearFormattingCleansOnlySelection() {
+        m_editor->loadHtml(QStringLiteral("<p><b>one two</b></p>"));
+        QTextCursor cursor = m_editor->textCursor();
+        cursor.setPosition(0);
+        cursor.setPosition(3, QTextCursor::KeepAnchor);
+        m_editor->setTextCursor(cursor);
+
+        EditorFormatting::clearFormatting(*m_editor);
+
+        cursor.setPosition(2);
+        QVERIFY(cursor.charFormat().fontWeight() < QFont::Bold);
+        cursor.setPosition(6);
+        QVERIFY(cursor.charFormat().fontWeight() >= QFont::Bold);
+    }
+
+    void clearFormattingKeepsListsPicturesAndTables() {
+        QTest::keyClicks(m_editor.get(), QStringLiteral("milk"));
+        EditorFormatting::toggleList(*m_editor, ListKind::Checklist);
+        EditorFormatting::toggleChecked(m_editor->textCursor());
+        m_editor->moveCursor(QTextCursor::End);
+        QImage picture(40, 20, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        m_editor->insertImageData(picture);
+        EditorFormatting::insertTable(*m_editor);
+        QTextTable* table = m_editor->textCursor().currentTable();
+        QVERIFY(table);
+        table->mergeCells(0, 0, 1, 2);
+        const QStringList names = imageNames(*m_editor->document());
+        m_editor->selectAll();
+
+        EditorFormatting::clearFormatting(*m_editor);
+
+        const QTextBlock first = m_editor->document()->firstBlock();
+        QVERIFY(first.textList());
+        QCOMPARE(first.blockFormat().marker(), QTextBlockFormat::MarkerType::Checked);
+        QCOMPARE(imageNames(*m_editor->document()), names);
+        QCOMPARE(table->cellAt(0, 0).columnSpan(), 2);
+        QCOMPARE(table->rows(), EditorFormatting::kTableRows);
     }
 
     void clickOnCheckboxTicksItOnce() {

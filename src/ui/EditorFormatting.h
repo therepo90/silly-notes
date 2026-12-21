@@ -26,6 +26,11 @@ public:
     static void toggleUnderline(QTextEdit& editor);
     static void toggleStrikeOut(QTextEdit& editor);
 
+    // Plain body text again: the selection, or the whole note when nothing is selected (ADR 0014). Lists, ticks,
+    // tables and pictures are content, not formatting, and stay.
+    static void clearFormatting(QTextEdit& editor);
+    static void clearFormatting(QTextCursor range);
+
     // Turns the selected paragraphs into that kind of list, or back to plain paragraphs when they already are.
     static void toggleList(QTextEdit& editor, ListKind kind);
     static bool isChecklistItem(const QTextBlock& block);

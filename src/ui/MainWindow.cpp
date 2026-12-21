@@ -310,6 +310,11 @@ void MainWindow::buildActions() {
     for (QAction* action : {m_bold, m_h1, m_h2}) {
         action->setCheckable(true); // the buttons show what is under the cursor
     }
+    m_clearFormatting = format(tr("Remove Formatting"), QStringLiteral("Ctrl+\\"), [this] {
+        EditorFormatting::clearFormatting(*m_editor);
+        syncFormatButtons();
+    });
+    m_clearFormatting->setToolTip(tr("Remove formatting from the selected text, or from the whole note"));
     // Keys only: italic, underline, tick a checklist item.
     m_keyOnlyActions = {
         m_bold,
@@ -347,7 +352,7 @@ QToolButton* MainWindow::menuButton(const QString& icon, const QString& tip, QMe
 }
 
 QWidget* MainWindow::buildToolBar() {
-    // Only what the owner asked for (ADR 0013): new note, bold, H1, H2, lists, attachment, Share.
+    // Only what the owner asked for (ADR 0013, 0014): new note, bold, H1, H2, remove formatting, lists, attachment, Share.
     auto* bar = new QWidget;
     auto* row = new QHBoxLayout(bar);
     row->setContentsMargins(10, 6, 10, 6);
@@ -358,6 +363,7 @@ QWidget* MainWindow::buildToolBar() {
     row->addWidget(toolButton(m_bold, QStringLiteral("letter-b")));
     row->addWidget(toolButton(m_h1, QStringLiteral("heading-1")));
     row->addWidget(toolButton(m_h2, QStringLiteral("heading-2")));
+    row->addWidget(toolButton(m_clearFormatting, QStringLiteral("remove-formatting")));
     row->addSpacing(8);
     auto* listMenu = new QMenu(this);
     listMenu->addActions(m_listActions);

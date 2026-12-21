@@ -17,4 +17,5 @@ mark it `Superseded by NNNN` / `Amended by NNNN`.
 | [0010](0010-interface-size-and-note-zoom.md) | Interface size and note zoom | Amended by 0013 |
 | [0011](0011-sharp-pictures-and-text-files-as-notes.md) | Sharp pictures, and text files as notes | Accepted |
 | [0012](0012-notes-folder-recent-view-drag-and-drop.md) | "Notes" folder, a Recent view, dragging notes, no flicker | Accepted |
-| [0013](0013-bold-h1-h2-and-text-size-setting.md) | Bold, H1 and H2 on the toolbar; text size as a setting | Accepted |
+| [0013](0013-bold-h1-h2-and-text-size-setting.md) | Bold, H1 and H2 on the toolbar; text size as a setting | Amended by 0014 |
+| [0014](0014-plain-text-paste-and-remove-formatting.md) | Pasting plain text; a Remove Formatting button | Accepted |

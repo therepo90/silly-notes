@@ -289,6 +289,24 @@ private slots:
         QVERIFY(bold->isChecked());
     }
 
+    void removeFormattingButtonCleansNote() {
+        auto main = window(*m_store);
+        const QString id = main->newNote();
+        type(*main, QStringLiteral("Heading"));
+        QAction* h1 = actionNamed(*main, QStringLiteral("Heading 1"));
+        QAction* clear = actionNamed(*main, QStringLiteral("Remove Formatting"));
+        QVERIFY(h1 && clear);
+        h1->trigger();
+
+        clear->trigger();
+
+        QCOMPARE(main->editor()->textCursor().blockFormat().headingLevel(), 0);
+        QVERIFY(!h1->isChecked());
+        QVERIFY(!clear->icon().isNull());
+        QTRY_VERIFY(m_store->note(id)->html.contains(QStringLiteral("Heading")));
+        QVERIFY(!m_store->note(id)->html.contains(QStringLiteral("<h1")));
+    }
+
     void textSizeIsASettingWithLimits() {
         auto main = window(*m_store);
 

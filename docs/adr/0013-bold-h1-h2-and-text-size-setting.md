@@ -1,6 +1,6 @@
 # 0013. Bold, H1 and H2 on the toolbar; text size as a setting
 
-- Status: Accepted
+- Status: Amended by 0014
 - Date: 2026-12-19
 - Amends: 0008, 0010
 

@@ -19,6 +19,7 @@
 #include <QMimeDatabase>
 #include <QScrollBar>
 #include <QTextBlock>
+#include <QTextDocumentFragment>
 #include <QTextTable>
 #include <QUrl>
 #include <QWheelEvent>
@@ -160,7 +161,37 @@ void NoteEditor::insertFromMimeData(const QMimeData* source) {
         insertImageData(qvariant_cast<QImage>(source->imageData()));
         return;
     }
-    QTextEdit::insertFromMimeData(source);
+    if (m_movingOwnText) {
+        QTextEdit::insertFromMimeData(source);
+        return;
+    }
+    insertAsPlainText(source);
+}
+
+void NoteEditor::insertAsPlainText(const QMimeData* source) {
+    const QString html = source->hasHtml() ? source->html() : QString();
+    if (html.contains(AttachmentStore::urlFor(QString()))) {
+        // Copied from a note with pictures: plain text alone would lose them, so insert everything and clean it.
+        QTextCursor inserted = textCursor();
+        const int start = inserted.selectionStart();
+        inserted.beginEditBlock();
+        QTextEdit::insertFromMimeData(source);
+        inserted.setPosition(start);
+        inserted.setPosition(textCursor().position(), QTextCursor::KeepAnchor);
+        EditorFormatting::clearFormatting(inserted);
+        inserted.endEditBlock();
+        return;
+    }
+    QMimeData plain;
+    plain.setText(source->hasText() ? source->text() : QTextDocumentFragment::fromHtml(html).toPlainText());
+    QTextEdit::insertFromMimeData(&plain);
+}
+
+void NoteEditor::dropEvent(QDropEvent* event) {
+    // Dragging a piece of the note elsewhere in it is a move, not a paste: it keeps its look.
+    m_movingOwnText = event->source() && (event->source() == this || event->source() == viewport());
+    QTextEdit::dropEvent(event);
+    m_movingOwnText = false;
 }
 
 void NoteEditor::insertFiles(const QStringList& paths) {

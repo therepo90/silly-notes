@@ -2,7 +2,18 @@
 
 All notable changes to SillyNotes. Format: [Keep a Changelog](https://keepachangelog.com), newest first.
 
-## 2026-12-19 – feat: bold/H1/H2 toolbar, text size setting, 30-second autosave (ADR 0013)
+## 2026-12-21 – feat: plain text pasting and a Remove Formatting button (ADR 0014)
+
+### Added
+
+- Remove Formatting button on the toolbar (Ctrl+\): makes the selected text, or the whole note when nothing is
+  selected, plain again. Lists, checkboxes, tables and pictures stay.
+
+### Changed
+
+- Pasted text comes without its formatting (no headings, links, colours or fonts from web pages and mail).
+
+## 2026-12-19 – 0b6d36a feat: bold/H1/H2 toolbar, text size setting, 30-second autosave (ADR 0013)
 
 ### Added
 

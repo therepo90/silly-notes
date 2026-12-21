@@ -22,6 +22,7 @@
   tables, and code blocks with syntax colours. The text size of notes is a setting (*View* or *File → Settings*).
 - **Paste anything** – pictures, videos (shown with a frame of the video) and files go into a note with Ctrl+V or by
   dragging them in; double-click to open them. Text files (.txt, .md, scripts, code) become notes of their own.
+  Text is pasted without its formatting.
 - **Search** across all notes as you type.
 - **Share as PDF** – one click on *Share* writes the note to a PDF with its pictures.
 - **Saves as you type** – shortly after you stop typing and at least every 30 seconds; no save button. Empty new
@@ -43,6 +44,7 @@ All of them are also listed in *Help → Keyboard Shortcuts* (Ctrl+/).
 | Heading 1 / heading 2 / body / code | Ctrl+Shift+T / Ctrl+Shift+H / Ctrl+Shift+B / Ctrl+Shift+C |
 | Text size bigger / smaller / default | Ctrl+] / Ctrl+[ / Ctrl+Shift+0 (also in *File → Settings*, Ctrl+,) |
 | Bold / italic / underline | Ctrl+B / Ctrl+I / Ctrl+U |
+| Remove formatting (selection or whole note) | Ctrl+\ |
 | Bulleted list / numbered list / checklist | Ctrl+Shift+7 / Ctrl+Shift+9 / Ctrl+Shift+L |
 | Tick a checklist item | Ctrl+Shift+U (or click the box) |
 | Insert a table | Ctrl+Alt+T |

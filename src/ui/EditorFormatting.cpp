@@ -190,6 +190,72 @@ void EditorFormatting::toggleStrikeOut(QTextEdit& editor) {
     editor.mergeCurrentCharFormat(format);
 }
 
+void EditorFormatting::clearFormatting(QTextEdit& editor) {
+    if (editor.textCursor().hasSelection()) {
+        clearFormatting(editor.textCursor());
+        return;
+    }
+    QTextCursor all(editor.document());
+    all.select(QTextCursor::Document);
+    clearFormatting(all);
+    // Text typed next is plain too. Not done with a selection: it would overwrite the formats of selected pictures.
+    editor.setCurrentCharFormat(QTextCharFormat());
+}
+
+void EditorFormatting::clearFormatting(QTextCursor range) {
+    const int start = range.selectionStart();
+    const int end = range.selectionEnd();
+    const QList<QTextBlock> blocks = selectedBlocks(range);
+    range.beginEditBlock();
+    for (const QTextBlock& block : blocks) {
+        const int blockStart = block.position();
+        const int blockEnd = blockStart + block.length() - 1;
+        if (blockStart == end && start < end && block.length() > 1) {
+            continue; // the selection only reaches the start of this paragraph
+        }
+        // Headings and code are looks of a whole paragraph: clearing a part of one clears all of it.
+        const bool whole = (start <= blockStart && end >= blockEnd) || block.blockFormat().headingLevel() > 0 ||
+                           NoteDocument::isCodeBlock(block);
+        const int from = whole ? blockStart : std::max(start, blockStart);
+        const int to = whole ? blockEnd : std::min(end, blockEnd);
+
+        QList<QPair<int, int>> pieces;
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextFragment fragment = it.fragment();
+            const int pieceStart = std::max(from, fragment.position());
+            const int pieceEnd = std::min(to, fragment.position() + fragment.length());
+            if (pieceStart < pieceEnd && !fragment.charFormat().isImageFormat()) {
+                pieces.append({pieceStart, pieceEnd});
+            }
+        }
+        QTextCursor cursor(block);
+        for (const auto& [pieceStart, pieceEnd] : std::as_const(pieces)) {
+            cursor.setPosition(pieceStart);
+            cursor.setPosition(pieceEnd, QTextCursor::KeepAnchor);
+            cursor.setCharFormat(QTextCharFormat());
+        }
+        if (!whole) {
+            continue;
+        }
+        cursor.setPosition(blockStart);
+        const QTextBlockFormat old = block.blockFormat();
+        QTextBlockFormat plain;
+        if (block.textList()) {
+            plain.setObjectIndex(old.objectIndex()); // stays in its list
+            plain.setIndent(old.indent());
+        }
+        if (isChecklistItem(block)) {
+            plain.setMarker(old.marker());
+        }
+        cursor.setBlockFormat(plain);
+        // The first paragraph of a table cell and the one after a table keep the table's data (spans) here.
+        if (block.charFormat().objectIndex() == -1) {
+            cursor.setBlockCharFormat(QTextCharFormat());
+        }
+    }
+    range.endEditBlock();
+}
+
 bool EditorFormatting::isChecklistItem(const QTextBlock& block) {
     return block.blockFormat().marker() != QTextBlockFormat::MarkerType::NoMarker;
 }
