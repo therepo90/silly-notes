@@ -546,8 +546,7 @@ void MainWindow::showRowMenu(NoteTree::RowKind kind, const QString& id, const QP
     QMenu menu(this);
     switch (kind) {
     case NoteTree::RowKind::Pinned:
-    case NoteTree::RowKind::Recent:
-        return; // views, not folders: no menu (unpin from a note's own menu)
+        return; // nothing to rename or delete (unpin from a note's own menu)
     case NoteTree::RowKind::Folder:
         if (!id.isEmpty()) {
             menu.addAction(Icons::get(QStringLiteral("square-pen")), tr("New Note"), this, [this, id] { newNote(id); });
@@ -582,7 +581,7 @@ void MainWindow::showRowMenu(NoteTree::RowKind kind, const QString& id, const QP
             QAction* action = move->addAction(folder.name, this, [this, folderId = folder.id] {
                 moveCurrentNote(folderId);
             });
-            action->setEnabled(note && note->folderId != folder.id);
+            action->setEnabled(note && (note->pinned || note->folderId != folder.id));
         }
         menu.addSeparator();
         menu.addAction(m_exportPdf);
@@ -641,6 +640,9 @@ void MainWindow::refreshTree() {
     } else if (!m_dirty) {
         const QStringList ids = visibleNoteIds();
         if (ids.isEmpty()) {
+            if (!m_tree->selectedNoteId().isEmpty()) {
+                m_tree->setCurrentItem(nullptr); // the last note, now in Recently Deleted: a click there must open it
+            }
             showNoNote();
         } else {
             openNote(ids.first());
@@ -851,9 +853,9 @@ bool MainWindow::dropNote(const QString& noteId, NoteTree::RowKind target, const
     bool ok = false;
     switch (target) {
     case NoteTree::RowKind::Folder:
-        // Out of Recently Deleted or Pinned into a plain folder: recover / unpin first.
-        ok = (!deleted || m_store.restoreNote(noteId)) && (!note->pinned || m_store.setPinned(noteId, false)) &&
-             (note->folderId == folderId || m_store.moveNote(noteId, folderId));
+        // Out of Recently Deleted: recover first. Moving also unpins.
+        ok = (!deleted || m_store.restoreNote(noteId)) &&
+             ((!note->pinned && note->folderId == folderId) || m_store.moveNote(noteId, folderId));
         if (ok) {
             m_tree->setFolderExpanded(folderId, true);
         }
@@ -871,9 +873,8 @@ bool MainWindow::dropNote(const QString& noteId, NoteTree::RowKind target, const
         }
         ok = m_store.trashNote(noteId);
         break;
-    case NoteTree::RowKind::Recent:
     case NoteTree::RowKind::Note:
-        return false; // not drop targets
+        return false; // not a drop target
     }
     qCInfo(lcUi).noquote() << "note" << noteId << "dropped on" << static_cast<int>(target) << folderId
                            << (ok ? "ok" : "FAILED");
@@ -939,7 +940,10 @@ void MainWindow::moveCurrentNote(const QString& folderId) {
 
 void MainWindow::togglePinCurrentNote() {
     if (const NoteSummary* current = summaryOf(m_currentId); current && !current->isDeleted()) {
-        m_store.setPinned(m_currentId, !current->pinned);
+        const bool pin = !current->pinned;
+        if (m_store.setPinned(m_currentId, pin) && !pin) {
+            m_tree->setFolderExpanded(m_store.defaultFolderId(), true); // where the note is now
+        }
         refreshNow();
     }
 }

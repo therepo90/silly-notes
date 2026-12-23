@@ -28,7 +28,6 @@ constexpr int kNoteIndent = 14;
 constexpr int kButtonSize = 22;
 constexpr auto kTrashKey = "trash";
 constexpr auto kPinnedKey = "pinned";
-constexpr auto kRecentKey = "recent";
 
 const QColor kHeaderText(0x80, 0x80, 0x85);
 const QColor kRowSelected(0xE4, 0xE4, 0xE7);
@@ -123,8 +122,6 @@ QString NoteTree::sectionKey(const QTreeWidgetItem* item) const {
         return QString::fromLatin1(kTrashKey);
     case RowKind::Pinned:
         return QString::fromLatin1(kPinnedKey);
-    case RowKind::Recent:
-        return QString::fromLatin1(kRecentKey);
     case RowKind::Folder:
         return idOf(item);
     case RowKind::Note:
@@ -167,7 +164,6 @@ bool NoteTree::event(QEvent* event) {
 
 void NoteTree::rebuild(const QList<Folder>& folders, const QList<NoteSummary>& notes, const QString& query) {
     const QString selected = selectedNoteId();
-    const QString selectedSection = currentItem() ? sectionKey(currentItem()) : QString();
     const QString selectedHeader = currentItem() && kindOf(currentItem()) != RowKind::Note ? sectionKey(currentItem())
                                                                                           : QString();
     const int scroll = verticalScrollBar()->value();
@@ -205,7 +201,7 @@ void NoteTree::rebuild(const QList<Folder>& folders, const QList<NoteSummary>& n
         section->setExpanded(searching || !m_collapsed.contains(key));
     };
 
-    // Pinned notes from every folder, on top; they are not listed again in their folder.
+    // Pinned on top, like a folder: its notes are not listed anywhere else.
     QTreeWidgetItem* pinned = addSection(RowKind::Pinned, {}, QStringLiteral("Pinned"), true);
     for (const NoteSummary& note : std::as_const(sorted)) {
         if (!note.isDeleted() && note.pinned && (!searching || matches(note, query))) {
@@ -213,20 +209,6 @@ void NoteTree::rebuild(const QList<Folder>& folders, const QList<NoteSummary>& n
         }
     }
     finish(pinned, QString::fromLatin1(kPinnedKey), true);
-
-    // Recent: the last edited notes wherever they are (a view; they stay in their folders too).
-    if (!searching) {
-        QTreeWidgetItem* recent = addSection(RowKind::Recent, {}, QStringLiteral("Recent"), false);
-        for (const NoteSummary& note : std::as_const(sorted)) {
-            if (recent->childCount() == kRecentCount) {
-                break;
-            }
-            if (!note.isDeleted()) {
-                addNote(recent, note);
-            }
-        }
-        finish(recent, QString::fromLatin1(kRecentKey), true);
-    }
 
     for (const Folder& folder : folders) {
         QTreeWidgetItem* section = addSection(RowKind::Folder, folder.id, folder.name, true);
@@ -249,8 +231,9 @@ void NoteTree::rebuild(const QList<Folder>& folders, const QList<NoteSummary>& n
         finish(trash, QString::fromLatin1(kTrashKey), false);
     }
 
-    // The same row as before: a note shown twice (Recent and its folder) stays selected where it was clicked.
-    if (QTreeWidgetItem* item = noteItem(selected, selectedSection)) {
+    // Auto-scroll would unfold the section of the selected row (Recently Deleted, right after deleting a note).
+    setAutoScroll(false);
+    if (QTreeWidgetItem* item = noteItem(selected)) {
         setCurrentItem(item);
     } else if (!selectedHeader.isEmpty()) {
         for (int i = 0; i < topLevelItemCount(); ++i) {
@@ -259,42 +242,29 @@ void NoteTree::rebuild(const QList<Folder>& folders, const QList<NoteSummary>& n
             }
         }
     }
+    setAutoScroll(true);
     verticalScrollBar()->setValue(scroll);
     m_rebuilding = false;
     setUpdatesEnabled(true);
 }
 
-QTreeWidgetItem* NoteTree::noteItem(const QString& id, const QString& preferredSection) const {
+QTreeWidgetItem* NoteTree::noteItem(const QString& id) const {
     if (id.isEmpty()) {
         return nullptr;
     }
-    QTreeWidgetItem* first = nullptr;
     for (QTreeWidgetItemIterator it(const_cast<NoteTree*>(this)); *it; ++it) {
-        if (kindOf(*it) != RowKind::Note || idOf(*it) != id) {
-            continue;
-        }
-        if (preferredSection.isEmpty() || sectionKey(*it) == preferredSection) {
+        if (kindOf(*it) == RowKind::Note && idOf(*it) == id) {
             return *it;
         }
-        if (!first) {
-            first = *it;
-        }
     }
-    return first;
+    return nullptr;
 }
 
 void NoteTree::selectNote(const QString& id) {
     if (QTreeWidgetItem* current = currentItem(); current && kindOf(current) == RowKind::Note && idOf(current) == id) {
-        return; // already selected, maybe in Recent: do not jump to the folder's row
+        return; // already selected: leave its folder folded or open, as it is
     }
-    // Prefer the note's place in its folder (or Pinned) over its copy in Recent.
-    QTreeWidgetItem* item = nullptr;
-    for (QTreeWidgetItemIterator it(this); *it; ++it) {
-        if (kindOf(*it) == RowKind::Note && idOf(*it) == id &&
-            (!item || kindOf(item->parent()) == RowKind::Recent)) {
-            item = *it;
-        }
-    }
+    QTreeWidgetItem* item = noteItem(id);
     if (!item) {
         return;
     }
@@ -321,7 +291,7 @@ QString NoteTree::selectedFolderId() const {
     if (kindOf(item) == RowKind::Note) {
         item = item->parent();
     }
-    // A pinned or recent note belongs to a folder that is not its parent row here: new notes then go to the default.
+    // Pinned is not a folder of the store: new notes then go to the default.
     return item && kindOf(item) == RowKind::Folder ? idOf(item) : QString();
 }
 
@@ -342,7 +312,7 @@ QStringList NoteTree::noteIds(bool inTrash) const {
     for (int i = 0; i < topLevelItemCount(); ++i) {
         const QTreeWidgetItem* section = topLevelItem(i);
         const RowKind kind = kindOf(section);
-        if (kind == RowKind::Recent || (kind == RowKind::Trash) != inTrash || section->isHidden()) {
+        if ((kind == RowKind::Trash) != inTrash || section->isHidden()) {
             continue;
         }
         ids.append(childIds(section));
@@ -353,15 +323,6 @@ QStringList NoteTree::noteIds(bool inTrash) const {
 QStringList NoteTree::pinnedNoteIds() const {
     for (int i = 0; i < topLevelItemCount(); ++i) {
         if (kindOf(topLevelItem(i)) == RowKind::Pinned && !topLevelItem(i)->isHidden()) {
-            return childIds(topLevelItem(i));
-        }
-    }
-    return {};
-}
-
-QStringList NoteTree::recentNoteIds() const {
-    for (int i = 0; i < topLevelItemCount(); ++i) {
-        if (kindOf(topLevelItem(i)) == RowKind::Recent && !topLevelItem(i)->isHidden()) {
             return childIds(topLevelItem(i));
         }
     }

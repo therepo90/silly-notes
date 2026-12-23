@@ -14,7 +14,7 @@ owner rejected MIT; never add an open-source license or license headers that gra
 - Every commit updates [CHANGELOG.md](CHANGELOG.md) in the same commit; uncommitted work goes under `## Unreleased`.
 - **Keep it very simple.** The owner rejected: a custom title bar (wants the system's own), a note list with date
   sections ("Today", "Previous 7 Days"), tags in the sidebar, "On My Computer", a "New Folder" button, a "…" menu
-  button instead of a menu bar, a table button, a dropdown behind "T", icon-only "Share", the Inter font ("boring"), Nunito ("blurry"; wants a standard font), "Recent" as the name of the default folder (it is "Notes" again; Recent is a view, ADR 0012), Google Keep, Copy as Text, New Window, Format and
+  button instead of a menu bar, a table button, a dropdown behind "T", icon-only "Share", the Inter font ("boring"), Nunito ("blurry"; wants a standard font), "Recent" as the name of the default folder (it is "Notes" again), a "Recent" list (ADR 0016), Google Keep, Copy as Text, New Window, Format and
   Note menus (ADR 0009). The owner confirmed: PDF export and Ctrl+V pasting work. Font: Segoe UI (system).
   Toolbar now: New Note, B, H1, H2, Remove Formatting, lists, attach, "Share" (ADR 0013, 0014); the rest is in the menu bar. Rejected too: a
   text size box on the toolbar, new notes starting in the bold "Title" style (big cursor). Text size is a setting
@@ -98,8 +98,9 @@ Tests: Qt Test next to the code (`X.test.cpp`, `MainWindow.integration.test.cpp`
   `InterfaceZoom::changed` (see `MainWindow::applyInterfaceScale`).
 - Saving: `MainWindowOptions::autosaveDelayMs` (600 ms after typing pauses) plus `periodicSaveMs` (30 s, owner's
   request) while there are unsaved edits; also on switching notes and closing the window.
-- Tree (ADR 0012): the default folder "Notes" can never be renamed or deleted (store and menu); "Recent" is a view of
-  the last edited notes, not a folder. Notes are dragged with the `NoteTree::kNoteMimeType` payload; drops go through
+- Tree (ADR 0012, 0016): the default folder "Notes" can never be renamed or deleted (store and menu). Pinned works like
+  a folder: a pinned note is only there, unpinning puts it into "Notes", moving it unpins it. Last edited first.
+  Refreshing the tree must not unfold sections (`rebuild` turns auto-scroll off while it restores the selection). Notes are dragged with the `NoteTree::kNoteMimeType` payload; drops go through
   `MainWindow::dropNote`, the tree never moves its own rows. Keep `setAnimated(false)` and the grey palette: the expand
   animation and white bases were the "white flicker" the owner reported.
 - Anything SillyNotes draws or inserts as a picture must respect the screen's `devicePixelRatio` (ADR 0011): the owner

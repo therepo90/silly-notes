@@ -1,6 +1,6 @@
 # 0009. Fewer menus, a Pinned section, an About with the folders
 
-- Status: Accepted
+- Status: Amended by 0016
 - Date: 2026-12-18
 - Supersedes: 0005 · Amends: 0008
 

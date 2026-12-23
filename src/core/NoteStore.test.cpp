@@ -162,7 +162,7 @@ private slots:
         QVERIFY(!store.note(dropped).has_value());
     }
 
-    void movingAndPinningKeepRevision() {
+    void movingUnpinsAndKeepsRevision() {
         NoteStore store(dbPath());
         QVERIFY(store.open());
         const QString id = store.createNote(store.defaultFolderId(), contentWith(QStringLiteral("Pinned")));
@@ -172,8 +172,51 @@ private slots:
         QVERIFY(store.moveNote(id, other));
 
         const Note note = *store.note(id);
-        QVERIFY(note.summary.pinned);
+        QVERIFY(!note.summary.pinned);
+        QCOMPARE(note.summary.folderId, other);
         QCOMPARE(note.summary.revision, 1);
+    }
+
+    void unpinnedNoteGoesToTheDefaultFolder() {
+        NoteStore store(dbPath());
+        QVERIFY(store.open());
+        const QString id = store.createNote(store.createFolder(QStringLiteral("Work")), contentWith(QStringLiteral("Plan")));
+
+        QVERIFY(store.setPinned(id, true));
+        QVERIFY(store.setPinned(id, false));
+
+        QVERIFY(!store.note(id)->summary.pinned);
+        QCOMPARE(store.note(id)->summary.folderId, store.defaultFolderId());
+    }
+
+    void deletingAFolderKeepsNotesPinnedFromIt() {
+        NoteStore store(dbPath());
+        QVERIFY(store.open());
+        const QString work = store.createFolder(QStringLiteral("Work"));
+        const QString pinned = store.createNote(work, contentWith(QStringLiteral("Pinned")));
+        const QString old = store.createNote(work, contentWith(QStringLiteral("Pinned by an older version")));
+        QVERIFY(store.setPinned(pinned, true));
+        {
+            // Older versions left a pinned note in its folder.
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("old"));
+            db.setDatabaseName(dbPath());
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            query.prepare(QStringLiteral("UPDATE notes SET pinned = 1 WHERE id = ?"));
+            query.addBindValue(old);
+            QVERIFY(query.exec());
+            query.finish();
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("old"));
+
+        QVERIFY(store.deleteFolder(work));
+
+        for (const QString& id : {pinned, old}) {
+            QVERIFY(!store.note(id)->summary.isDeleted());
+            QVERIFY(store.note(id)->summary.pinned);
+            QCOMPARE(store.note(id)->summary.folderId, store.defaultFolderId());
+        }
     }
 
     void readsTagsFromText() {

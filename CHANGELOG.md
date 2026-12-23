@@ -2,7 +2,24 @@
 
 All notable changes to SillyNotes. Format: [Keep a Changelog](https://keepachangelog.com), newest first.
 
-## 2026-12-21 – fix: sharp pictures drawn from the original (ADR 0015)
+## 2026-12-23 – feat: Pinned works like a folder, no Recent (ADR 0016)
+
+### Changed
+
+- Pinned works like a folder: a pinned note is shown only there, and unpinning puts it into Notes. "Move to" on a
+  pinned note moves it out of Pinned.
+
+### Removed
+
+- Recent. Notes in every folder are sorted by the last edit, the newest first.
+
+### Fixed
+
+- Deleting a note no longer unfolds Recently Deleted: it stays folded or open, as you left it. Other folders you folded
+  also stay folded when the list refreshes.
+- Deleting a folder no longer deletes notes that were pinned from it.
+
+## 2026-12-21 – d3dc456 fix: sharp pictures drawn from the original (ADR 0015)
 
 ### Fixed
 

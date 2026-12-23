@@ -36,7 +36,7 @@ public:
     bool isDefaultFolder(const QString& id) const;
     QString createFolder(const QString& name);
     bool renameFolder(const QString& id, const QString& name);
-    // Moves the folder's notes to Recently Deleted, then removes the folder.
+    // Moves the folder's notes to Recently Deleted, then removes the folder. Pinned notes are not in it: they stay.
     bool deleteFolder(const QString& id);
 
     // Every note, the ones in Recently Deleted included.
@@ -44,6 +44,8 @@ public:
     std::optional<Note> note(const QString& id) const;
     QString createNote(const QString& folderId, const NoteContent& content);
     SaveOutcome saveNote(const QString& id, qint64 baseRevision, const NoteContent& content);
+    // Pinned works like a folder (ADR 0016): moving a note to a folder unpins it; pinning takes it out of its
+    // folder, and unpinning puts it into the default one.
     bool moveNote(const QString& id, const QString& folderId);
     bool setPinned(const QString& id, bool pinned);
     bool trashNote(const QString& id);

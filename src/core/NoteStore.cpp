@@ -11,7 +11,7 @@
 
 namespace {
 
-// 2: the default folder was renamed "Recent"; 3: it is "Notes" again (Recent is a view now, ADR 0012).
+// 2: the default folder was renamed "Recent"; 3: it is "Notes" again (ADR 0012).
 constexpr int kSchemaVersion = 3;
 constexpr auto kDefaultFolderName = "Notes";
 constexpr auto kRenamedDefaultFolderName = "Recent";
@@ -168,7 +168,7 @@ bool NoteStore::createSchema() {
         return false;
     }
     if (previousVersion == 2) {
-        // Schema 2 called the default folder "Recent"; it is "Notes" again ("Recent" is the tree's view now).
+        // Schema 2 called the default folder "Recent"; it is "Notes" again.
         QSqlQuery rename(database());
         rename.prepare(QStringLiteral("UPDATE folders SET name = ? WHERE name = ? AND position = 0"));
         rename.addBindValue(QString::fromLatin1(kDefaultFolderName));
@@ -292,6 +292,12 @@ bool NoteStore::deleteFolder(const QString& id) {
     if (!exec(QStringLiteral("BEGIN IMMEDIATE"))) {
         return false;
     }
+    // Pinned notes from before ADR 0016 still name the folder they were in; they must survive it.
+    QSqlQuery keepPinned(database());
+    keepPinned.prepare(QStringLiteral("UPDATE notes SET folder_id = ? "
+                                      "WHERE folder_id = ? AND pinned = 1 AND deleted_at IS NULL"));
+    keepPinned.addBindValue(defaultFolderId());
+    keepPinned.addBindValue(id);
     QSqlQuery trash(database());
     trash.prepare(QStringLiteral("UPDATE notes SET deleted_at = ? "
                                  "WHERE folder_id = ? AND deleted_at IS NULL"));
@@ -300,7 +306,7 @@ bool NoteStore::deleteFolder(const QString& id) {
     QSqlQuery remove(database());
     remove.prepare(QStringLiteral("DELETE FROM folders WHERE id = ?"));
     remove.addBindValue(id);
-    if (!trash.exec() || !remove.exec() || remove.numRowsAffected() != 1) {
+    if (!keepPinned.exec() || !trash.exec() || !remove.exec() || remove.numRowsAffected() != 1) {
         exec(QStringLiteral("ROLLBACK"));
         return false;
     }
@@ -400,7 +406,7 @@ bool NoteStore::moveNote(const QString& id, const QString& folderId) {
         return false;
     }
     QSqlQuery query(database());
-    query.prepare(QStringLiteral("UPDATE notes SET folder_id = ? WHERE id = ?"));
+    query.prepare(QStringLiteral("UPDATE notes SET folder_id = ?, pinned = 0 WHERE id = ?"));
     query.addBindValue(folderId);
     query.addBindValue(id);
     if (!query.exec() || query.numRowsAffected() != 1) {
@@ -414,8 +420,9 @@ bool NoteStore::moveNote(const QString& id, const QString& folderId) {
 bool NoteStore::setPinned(const QString& id, bool pinned) {
     const OperationLog log("pin note", id);
     QSqlQuery query(database());
-    query.prepare(QStringLiteral("UPDATE notes SET pinned = ? WHERE id = ?"));
+    query.prepare(QStringLiteral("UPDATE notes SET pinned = ?, folder_id = ? WHERE id = ?"));
     query.addBindValue(pinned ? 1 : 0);
+    query.addBindValue(defaultFolderId());
     query.addBindValue(id);
     if (!query.exec() || query.numRowsAffected() != 1) {
         return false;

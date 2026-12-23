@@ -6,18 +6,17 @@
 #include <QSet>
 #include <QTreeWidget>
 
-// The left column, like the session list of Claude Code (ADR 0007, 0012): Pinned (pinned notes of every folder),
-// Recent (the last edited notes, a view, not a folder), then each folder as a small grey header that folds open and
-// closed with its notes under it, and Recently Deleted last (folded). A row shows "…" (its menu) when the mouse is
+// The left column, like the session list of Claude Code (ADR 0007, 0012, 0016): Pinned (works like a
+// folder: a pinned note is only there), then each folder as a small grey header that folds open and closed with its
+// notes under it, last edited first, and Recently Deleted last (folded). A row shows "…" (its menu) when the mouse is
 // over it or it is selected; a folder header also shows "+" (new note in that folder). Notes can be dragged onto a
 // folder, Pinned or Recently Deleted.
 class NoteTree final : public QTreeWidget {
     Q_OBJECT
 
 public:
-    enum class RowKind { Pinned, Recent, Folder, Trash, Note };
+    enum class RowKind { Pinned, Folder, Trash, Note };
 
-    static constexpr int kRecentCount = 5;
     static constexpr auto kNoteMimeType = "application/x-sillynotes-note-id";
 
     explicit NoteTree(QWidget* parent = nullptr);
@@ -28,11 +27,9 @@ public:
     QString selectedNoteId() const;
     // The folder of the selected row (a folder header or a note in a folder), empty when there is none.
     QString selectedFolderId() const;
-    // Notes in the order they are shown (Pinned, then the folders; Recent repeats them and is left out);
-    // `inTrash` picks Recently Deleted instead.
+    // Notes in the order they are shown (Pinned, then the folders); `inTrash` picks Recently Deleted instead.
     QStringList noteIds(bool inTrash) const;
     QStringList pinnedNoteIds() const;
-    QStringList recentNoteIds() const;
     void setFolderExpanded(const QString& folderId, bool expanded);
     // Interface size (ADR 0010): row heights, indents and buttons grow with it; rebuild() applies it to the rows.
     void setScale(double scale);
@@ -68,7 +65,7 @@ private:
     static QString idOf(const QTreeWidgetItem* item);
     QRect moreRect(const QRect& row) const;
     QRect plusRect(const QRect& row) const;
-    QTreeWidgetItem* noteItem(const QString& id, const QString& preferredSection = {}) const;
+    QTreeWidgetItem* noteItem(const QString& id) const;
     QString sectionKey(const QTreeWidgetItem* item) const;
     // The header a note dropped at `pos` would go to (folder, Pinned or Recently Deleted), or null.
     QTreeWidgetItem* dropTargetAt(const QPoint& pos) const;

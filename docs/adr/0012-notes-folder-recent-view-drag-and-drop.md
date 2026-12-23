@@ -1,6 +1,6 @@
 # 0012. "Notes" folder, a Recent view, dragging notes, no flicker
 
-- Status: Accepted
+- Status: Amended by 0016
 - Date: 2026-12-19
 - Amends: 0007, 0008
 

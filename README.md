@@ -15,9 +15,9 @@
 
 ## Features
 
-- **Folders and notes in one tree** – folders fold open and closed, pinned notes sit on top, *Recent* shows the
-  notes you edited last, and deleted notes wait in *Recently Deleted* until you recover them or delete them for good.
-  Drag a note onto another folder to move it.
+- **Folders and notes in one tree** – folders fold open and closed, the note you edited last comes first, pinned
+  notes sit on top in *Pinned*, and deleted notes wait in *Recently Deleted* until you recover them or delete them for
+  good. Drag a note onto another folder to move it.
 - **Simple rich text** – bold, two heading sizes, bulleted and numbered lists, checklists you tick with a click,
   tables, and code blocks with syntax colours. The text size of notes is a setting (*View* or *File → Settings*).
 - **Paste anything** – pictures, videos (shown with a frame of the video) and files go into a note with Ctrl+V or by

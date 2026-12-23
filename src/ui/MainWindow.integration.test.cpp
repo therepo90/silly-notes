@@ -243,19 +243,76 @@ private slots:
         QVERIFY(!m_store->note(drop)->summary.isDeleted());
     }
 
-    void recentListsTheLastEditedNotes() {
-        QStringList ids;
-        for (int i = 0; i < NoteTree::kRecentCount + 2; ++i) {
-            ids.append(noteWith(*m_store, QStringLiteral("Note %1").arg(i)));
-            QTest::qWait(2); // distinct modification times
-        }
+    void deletingKeepsRecentlyDeletedAsItWas_data() {
+        QTest::addColumn<bool>("expanded");
+        QTest::newRow("folded") << false;
+        QTest::newRow("open") << true;
+    }
+
+    void deletingKeepsRecentlyDeletedAsItWas() {
+        QFETCH(const bool, expanded);
+        noteWith(*m_store, QStringLiteral("Keep"));
+        const QString first = noteWith(*m_store, QStringLiteral("First"));
+        const QString second = noteWith(*m_store, QStringLiteral("Second"));
         auto main = window(*m_store);
+        main->tree()->setFolderExpanded({}, expanded);
+        const auto trashExpanded = [&main] {
+            return main->tree()->topLevelItem(main->tree()->topLevelItemCount() - 1)->isExpanded();
+        };
 
-        const QStringList recent = main->tree()->recentNoteIds();
+        main->openNote(first);
+        main->deleteCurrentNote();
+        QCOMPARE(main->trashNoteIds(), QStringList({first}));
+        QCOMPARE(trashExpanded(), expanded);
 
-        QCOMPARE(recent.size(), NoteTree::kRecentCount);
-        QCOMPARE(recent.first(), ids.last()); // newest first
-        QCOMPARE(main->visibleNoteIds().size(), ids.size()); // Recent repeats notes; they are listed once
+        main->openNote(second);
+        QVERIFY(main->dropNote(second, NoteTree::RowKind::Trash, {}));
+        QCOMPARE(main->trashNoteIds().size(), 2);
+        QCOMPARE(trashExpanded(), expanded);
+    }
+
+    void deletingTheLastNoteLeavesNothingSelected() {
+        const QString only = noteWith(*m_store, QStringLiteral("Only"));
+        auto main = window(*m_store);
+        main->openNote(only);
+
+        main->deleteCurrentNote();
+
+        // Still selected in the folded section, it could not be opened from there by a click.
+        QCOMPARE(main->tree()->selectedNoteId(), QString());
+        QVERIFY(!main->tree()->topLevelItem(main->tree()->topLevelItemCount() - 1)->isExpanded());
+    }
+
+    void pinnedNoteIsListedOnceAndUnpinningPutsItIntoNotes() {
+        const QString trips = m_store->createFolder(QStringLiteral("Trips"));
+        const QString note = noteWith(*m_store, QStringLiteral("Lisbon"));
+        QVERIFY(m_store->moveNote(note, trips));
+        auto main = window(*m_store);
+        main->openNote(note);
+
+        main->togglePinCurrentNote();
+        QCOMPARE(main->tree()->pinnedNoteIds(), QStringList({note}));
+        QCOMPARE(main->tree()->findItems(QStringLiteral("Lisbon"), Qt::MatchExactly | Qt::MatchRecursive).size(), 1);
+        main->togglePinCurrentNote();
+
+        QVERIFY(main->tree()->pinnedNoteIds().isEmpty());
+        QCOMPARE(main->tree()->selectedFolderId(), m_store->defaultFolderId());
+    }
+
+    void editedNoteMovesToTheTopOfItsFolder() {
+        const QString older = noteWith(*m_store, QStringLiteral("Older"));
+        QTest::qWait(2); // distinct modification times
+        const QString newer = noteWith(*m_store, QStringLiteral("Newer"));
+        QTest::qWait(2);
+        auto main = window(*m_store);
+        QCOMPARE(main->visibleNoteIds(), QStringList({newer, older}));
+        main->openNote(older);
+        QCOMPARE(main->visibleNoteIds(), QStringList({newer, older})); // reading alone does not reorder
+
+        type(*main, QStringLiteral(" text"));
+
+        QTRY_COMPARE(main->visibleNoteIds(), QStringList({older, newer}));
+        QCOMPARE(main->currentNoteId(), older);
     }
 
     void newNoteStartsAsPlainBodyText() {
